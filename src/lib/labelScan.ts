@@ -24,12 +24,14 @@ export const SCAN_FELDER = {
   geschmacksnote: 'Geschmack',
   winzer: 'Winzer',
   jahrgang: 'Jahrgang',
+  besonderheiten: 'Besonderheiten',
 } as const;
 export type ScanFeld = keyof typeof SCAN_FELDER;
 
-export type ScanErgebnis = Partial<Pick<Wine, 'name' | 'farbe' | 'rebsorten' | 'land' | 'anbaugebiet' | 'geschmacksnote' | 'winzer' | 'jahrgang'>>;
+export type ScanErgebnis = Partial<Pick<Wine, 'name' | 'farbe' | 'rebsorten' | 'land' | 'anbaugebiet' | 'geschmacksnote' | 'winzer' | 'jahrgang' | 'besonderheiten'>>;
 
-export const SCAN_PROMPT = `Du liest ein Wein-Etikett. Gib die Angaben als JSON zurück.
+export const SCAN_PROMPT = `Du liest das Etikett einer Weinflasche. Du bekommst ein oder zwei Fotos: Vorderseite und, falls vorhanden, Rückseite.
+Fasse die Angaben beider Fotos zu EINEM Wein zusammen und gib sie als JSON zurück.
 
 WICHTIGSTE REGEL: Leer lassen statt raten. Ein Feld nur ausfüllen, wenn es auf dem Etikett lesbar steht.
 Lass ein Feld lieber weg, als einen Wert zu vermuten oder aus Allgemeinwissen zu ergänzen.
@@ -42,7 +44,8 @@ Felder:
 - land: auf Deutsch, z. B. "Deutschland", "Frankreich", "Italien". Darf aus einer gedruckten, eindeutigen Herkunftsbezeichnung folgen (z. B. "Rioja DOCa" → Spanien, "Mosel" → Deutschland).
 - anbaugebiet: Region / Appellation, wie gedruckt (z. B. "Rheinhessen", "Bordeaux", "Chianti Classico").
 - farbe: "Weiß", "Rot", "Rosé" oder "Orange". Nur wenn es auf dem Etikett steht ODER alle genannten Rebsorten eindeutig dieser Farbe zuzuordnen sind (z. B. Riesling → Weiß). Bei Unsicherheit weglassen.
-- geschmacksnote: "Trocken", "Halbtrocken", "Feinherb", "Lieblich" oder "Süß" – NUR wenn das Wort (oder eine eindeutige Entsprechung wie "dry", "sec", "brut", "demi-sec", "amabile") gedruckt ist.`;
+- geschmacksnote: "Trocken", "Halbtrocken", "Feinherb", "Lieblich" oder "Süß" – NUR wenn das Wort (oder eine eindeutige Entsprechung wie "dry", "sec", "brut", "demi-sec", "amabile") gedruckt ist.
+- besonderheiten: Was das Etikett (meist die Rückseite) sonst Nützliches sagt, auf Deutsch und knapp in höchstens 3 kurzen Sätzen: Beschreibung von Duft und Geschmack, Speiseempfehlung, Trinktemperatur, Ausbau (z. B. Barrique), Lagerfähigkeit. Nur was gedruckt ist, keine eigene Bewertung. Keine Angaben wiederholen, die schon in anderen Feldern stehen. Allergene, Alkoholgehalt, Füllmenge und Adressen weglassen.`;
 
 const SCHEMA = {
   type: Type.OBJECT,
@@ -55,6 +58,7 @@ const SCHEMA = {
     anbaugebiet: { type: Type.STRING },
     farbe: { type: Type.STRING, enum: [...FARBEN] },
     geschmacksnote: { type: Type.STRING, enum: [...GESCHMACKSNOTEN] },
+    besonderheiten: { type: Type.STRING },
   },
 };
 
@@ -73,6 +77,8 @@ export function parseScanResult(raw: unknown): ScanErgebnis {
   if (land) out.land = land;
   const anbaugebiet = text(r.anbaugebiet);
   if (anbaugebiet) out.anbaugebiet = anbaugebiet;
+  const besonderheiten = text(r.besonderheiten);
+  if (besonderheiten) out.besonderheiten = besonderheiten;
 
   const jahr = typeof r.jahrgang === 'number' ? Math.round(r.jahrgang) : Number(text(r.jahrgang));
   if (Number.isFinite(jahr) && jahr >= 1900 && jahr <= new Date().getFullYear()) out.jahrgang = jahr;
@@ -117,17 +123,18 @@ export function fillEmptyFields(wine: Partial<Wine>, scan: ScanErgebnis): { wine
   return { wine: next, filled };
 }
 
-/** Liest ein Etikett aus. `dataUrl` ist ein Bild als data:-URL. */
-export async function scanLabel(ai: GoogleGenAI, dataUrl: string): Promise<ScanErgebnis> {
-  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
-  if (!match) throw new Error('Unbekanntes Bildformat');
+/** Liest ein Etikett aus. `dataUrls`: Vorderseite und ggf. Rückseite als data:-URLs. */
+export async function scanLabel(ai: GoogleGenAI, dataUrls: string[]): Promise<ScanErgebnis> {
+  const bilder = dataUrls.map((url) => {
+    const match = /^data:([^;]+);base64,(.+)$/.exec(url);
+    if (!match) throw new Error('Unbekanntes Bildformat');
+    return { inlineData: { mimeType: match[1], data: match[2] } };
+  });
+  if (!bilder.length) return {};
   const response = await ai.models.generateContent({
     model: MODELS.text,
     contents: {
-      parts: [
-        { inlineData: { mimeType: match[1], data: match[2] } },
-        { text: SCAN_PROMPT },
-      ],
+      parts: [...bilder, { text: SCAN_PROMPT }],
     },
     config: {
       responseMimeType: 'application/json',

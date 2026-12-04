@@ -86,3 +86,14 @@ create policy wines_update on public.wines
 -- 4) Freischalten (Kirsten später mit derselben Zeile ergänzen)
 insert into public.allowed_users (email) values ('DEINE-EMAIL@example.com')
 on conflict do nothing;
+
+-- 5) Wachhalter: Wird alle 3 Tage von GitHub aufgerufen (.github/workflows/keep-alive.yml),
+--    damit das kostenlose Projekt nicht nach 7 Tagen ohne Nutzung pausiert.
+--    Gibt nur die Uhrzeit zurück, liest keine Weine.
+create or replace function public.keep_alive()
+returns timestamptz
+language sql
+stable
+as $$ select now() $$;
+revoke all on function public.keep_alive() from public;
+grant execute on function public.keep_alive() to anon, authenticated;

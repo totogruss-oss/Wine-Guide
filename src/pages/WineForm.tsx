@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db, type Wine } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Camera, Save, ArrowLeft, X, Image as ImageIcon, MapPin, Check, Mic, Loader2, Plus, Sparkles, ScanText, AlertTriangle, ChevronDown } from 'lucide-react';
+import { Camera, Save, ArrowLeft, X, Image as ImageIcon, Images, MapPin, Check, Mic, Loader2, Plus, Sparkles, ScanText, AlertTriangle, ChevronDown } from 'lucide-react';
 import { PREDEFINED_REBSORTEN, PREDEFINED_ANBAUGEBIETE, PREDEFINED_LAENDER, PREDEFINED_GESCHMACK, PREDEFINED_GERUCH } from '../data/wineData';
 import { AutocompleteInput } from '../components/AutocompleteInput';
 import { RebsortenInput } from '../components/RebsortenInput';
@@ -49,12 +49,21 @@ function WineForm({ id }: { id?: string }) {
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [scan, setScan] = useState<{ state: 'idle' | 'scanning' | 'done' | 'error'; message: string }>({ state: 'idle', message: '' });
   const [detailsOpen, setDetailsOpen] = useState(!!id);
-  /** Hochaufgelöste Fassung des zuletzt aufgenommenen Fotos – nur für den Scan, wird nicht gespeichert */
-  const scanSourceRef = useRef<string | null>(null);
+  /** Foto der Rückseite: nur zum Auslesen, wird nicht gespeichert */
+  const [backPreview, setBackPreview] = useState<string | null>(null);
+  /** Hochaufgelöste Fassungen der Fotos – nur für den Scan, werden nicht gespeichert */
+  const scanFrontRef = useRef<string | null>(null);
+  const scanBackRef = useRef<string | null>(null);
+  /** Für welche Seite das nächste Foto gedacht ist */
+  const photoSideRef = useRef<'front' | 'back'>('front');
   const wineRef = useRef(wine);
   useEffect(() => { wineRef.current = wine; }, [wine]);
+  const imagePreviewRef = useRef(imagePreview);
+  useEffect(() => { imagePreviewRef.current = imagePreview; }, [imagePreview]);
 
-  const runScan = async (dataUrl: string) => {
+  const runScan = async () => {
+    const bilder = [scanFrontRef.current ?? imagePreviewRef.current, scanBackRef.current].filter((b): b is string => !!b);
+    if (!bilder.length) return;
     if (!getApiKey()) {
       setScan({ state: 'error', message: 'Kein KI-Schlüssel hinterlegt – das Etikett wird nicht ausgelesen. Speichern geht trotzdem.' });
       return;
@@ -65,7 +74,7 @@ function WineForm({ id }: { id?: string }) {
     }
     setScan({ state: 'scanning', message: 'Etikett wird gelesen …' });
     try {
-      const result = await scanLabel(getGemini(), dataUrl);
+      const result = await scanLabel(getGemini(), bilder);
       const { filled } = fillEmptyFields(wineRef.current, result);
       setWine(prev => fillEmptyFields(prev, result).wine);
       setScan(filled.length
@@ -126,7 +135,16 @@ function WineForm({ id }: { id?: string }) {
     }
   };
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const pickPhoto = (side: 'front' | 'back', source: 'camera' | 'gallery') => {
+    photoSideRef.current = side;
+    (source === 'camera' ? cameraInputRef : galleryInputRef).current?.click();
+  };
+  const removeBack = () => {
+    scanBackRef.current = null;
+    setBackPreview(null);
+  };
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
@@ -183,10 +201,16 @@ function WineForm({ id }: { id?: string }) {
       img.onload = () => {
         // Gespeichert wird eine kleine Fassung (800 px), ausgelesen eine schärfere (1600 px)
         const dataUrl = scale(img, 800, 0.7);
-        scanSourceRef.current = scale(img, 1600, 0.85);
-        setImagePreview(dataUrl);
-        setWine(prev => ({ ...prev, image: dataUrl }));
-        runScan(scanSourceRef.current);
+        if (photoSideRef.current === 'back') {
+          scanBackRef.current = scale(img, 1600, 0.85);
+          setBackPreview(dataUrl);
+        } else {
+          scanFrontRef.current = scale(img, 1600, 0.85);
+          imagePreviewRef.current = dataUrl;
+          setImagePreview(dataUrl);
+          setWine(prev => ({ ...prev, image: dataUrl }));
+        }
+        void runScan();
       };
       img.src = event.target?.result as string;
     };
@@ -436,12 +460,6 @@ Mögliche Felder (alle optional):
                 <img src={imagePreview} alt="Preview" className="w-full h-full object-contain" />
                 <div className="absolute inset-0 bg-black/40 opacity-0 hover:opacity-100 transition-opacity flex flex-col justify-center items-center gap-3 text-white">
                   <button 
-                    onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
-                    className="flex items-center gap-2 px-4 py-2 bg-black/50 hover:bg-black/70 rounded-md transition-colors text-sm font-medium"
-                  >
-                    <Camera className="w-4 h-4" /> Eigenes Bild
-                  </button>
-                  <button 
                     onClick={generateAIImage}
                     disabled={isGeneratingImage}
                     className="flex items-center gap-2 px-4 py-2 bg-purple-600/80 hover:bg-purple-600 rounded-md transition-colors text-sm font-medium disabled:opacity-50"
@@ -453,12 +471,12 @@ Mögliche Felder (alle optional):
               </>
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-[#787774] p-4 gap-4">
-                <button 
-                  onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                <button
+                  onClick={(e) => { e.stopPropagation(); pickPhoto('front', 'camera'); }}
                   className="flex flex-col items-center gap-2 hover:text-[#37352f] transition-colors"
                 >
                   <ImageIcon className="w-8 h-8" />
-                  <span className="text-sm font-medium">Etikett fotografieren / hochladen</span>
+                  <span className="text-sm font-medium">Etikett fotografieren</span>
                 </button>
                 
                 <div className="flex items-center gap-2 w-full max-w-[200px]">
@@ -477,12 +495,26 @@ Mögliche Felder (alle optional):
                 </button>
               </div>
             )}
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              ref={fileInputRef}
-              onChange={handleImageUpload}
+            {/* Kamera direkt öffnen bzw. Galerie – zwei Felder, weil Android sonst oft nur die Galerie anbietet */}
+            <input type="file" accept="image/*" capture="environment" className="hidden" ref={cameraInputRef} onChange={handleImageUpload} />
+            <input type="file" accept="image/*" className="hidden" ref={galleryInputRef} onChange={handleImageUpload} />
+          </div>
+
+          {/* Fotos: Vorderseite (wird gespeichert) und Rückseite (nur zum Auslesen) */}
+          <div className="space-y-2">
+            <PhotoRow
+              title="Vorderseite"
+              hint={imagePreview ? 'Foto ersetzen' : undefined}
+              onCamera={() => pickPhoto('front', 'camera')}
+              onGallery={() => pickPhoto('front', 'gallery')}
+            />
+            <PhotoRow
+              title="Rückseite"
+              hint={backPreview ? 'wird mit ausgelesen, nicht gespeichert' : 'optional – dort stehen oft Geschmack und Speiseempfehlung'}
+              thumb={backPreview}
+              onRemove={backPreview ? removeBack : undefined}
+              onCamera={() => pickPhoto('back', 'camera')}
+              onGallery={() => pickPhoto('back', 'gallery')}
             />
           </div>
 
@@ -503,10 +535,10 @@ Mögliche Felder (alle optional):
               )}
             </div>
           )}
-          {imagePreview && scan.state !== 'scanning' && (
+          {(imagePreview || backPreview) && scan.state !== 'scanning' && (
             <button
               type="button"
-              onClick={() => runScan(scanSourceRef.current || imagePreview)}
+              onClick={() => void runScan()}
               className="flex items-center gap-2 px-3 py-1.5 bg-white border border-[#e9e9e7] rounded-md text-sm font-medium text-[#37352f] hover:bg-[#f7f7f5] transition-colors"
             >
               <ScanText className="w-4 h-4" /> Etikett auslesen
@@ -871,6 +903,46 @@ Mögliche Felder (alle optional):
             </button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Eine Zeile mit „Fotografieren“ und „Galerie“ für eine Etikett-Seite */
+function PhotoRow({ title, hint, thumb, onCamera, onGallery, onRemove }: {
+  title: string;
+  hint?: string;
+  thumb?: string | null;
+  onCamera: () => void;
+  onGallery: () => void;
+  onRemove?: () => void;
+}) {
+  const btn = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-[#e9e9e7] rounded-md text-sm font-medium text-[#37352f] hover:bg-[#f7f7f5] transition-colors';
+  return (
+    <div className="p-2 bg-[#f7f7f5] rounded-lg space-y-2">
+      <div className="flex items-center gap-3">
+        {thumb && (
+          <div className="relative shrink-0">
+            <img src={thumb} alt={title} className="w-12 h-12 object-cover rounded" />
+            {onRemove && (
+              <button type="button" onClick={onRemove} aria-label={`${title} entfernen`} className="absolute -top-1.5 -right-1.5 bg-white border border-[#e9e9e7] rounded-full p-0.5">
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{title}</p>
+          {hint && <p className="text-xs text-[#787774]">{hint}</p>}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onCamera} className={btn}>
+          <Camera className="w-4 h-4" /> Fotografieren
+        </button>
+        <button type="button" onClick={onGallery} className={btn}>
+          <Images className="w-4 h-4" /> Galerie
+        </button>
       </div>
     </div>
   );

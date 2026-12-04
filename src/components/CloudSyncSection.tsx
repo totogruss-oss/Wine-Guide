@@ -33,10 +33,13 @@ export function CloudSyncSection() {
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
     if (error) {
+      const unreachable = error.name === 'AuthRetryableFetchError' || (error.status ?? 0) >= 500;
       setLoginError(
         error.message === 'Invalid login credentials'
           ? 'E-Mail oder Passwort stimmt nicht.'
-          : `Anmeldung fehlgeschlagen: ${error.message}`
+          : unreachable
+            ? 'Die Datenbank antwortet nicht. Hast du Internet, ist sie vermutlich pausiert: im Supabase-Dashboard „Restore project“ klicken, nach ca. 2 Minuten erneut anmelden.'
+            : `Anmeldung fehlgeschlagen: ${error.message}`
       );
       return;
     }
@@ -72,12 +75,14 @@ export function CloudSyncSection() {
       )}
 
       {isSupabaseConfigured && !userEmail && (
-        <form onSubmit={signIn} className="space-y-3">
+        <form onSubmit={signIn} method="post" action="#" name="login" className="space-y-3">
           <p className="text-sm text-[#787774]">
             Melde dich an, damit eure Weine sicher online gespeichert und auf beiden Handys abgeglichen werden.
           </p>
           <input
             type="email"
+            id="wine-guide-email"
+            name="email"
             autoComplete="username"
             required
             value={email}
@@ -87,6 +92,8 @@ export function CloudSyncSection() {
           />
           <input
             type="password"
+            id="wine-guide-password"
+            name="password"
             autoComplete="current-password"
             required
             value={password}

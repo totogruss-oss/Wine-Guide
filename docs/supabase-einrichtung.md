@@ -69,5 +69,5 @@ Supabase ist die gemeinsame Online-Datenbank für den Wein-Guide. Der kostenlose
 ## Gut zu wissen
 
 - **Offline:** Gespeichert wird immer sofort auf dem Handy. Ohne Netz zeigt die App „Offline · x offen“ und lädt automatisch hoch, sobald wieder Netz da ist.
-- **Pausieren:** Kostenlose Supabase-Projekte werden nach **7 Tagen ganz ohne Nutzung** pausiert. Die App arbeitet dann lokal weiter; im Supabase-Dashboard mit **Restore project** wieder starten, danach gleicht alles automatisch ab.
+- **Pausieren:** Kostenlose Supabase-Projekte werden nach **7 Tagen ganz ohne Nutzung** pausiert. Das verhindert der Ablauf **„Datenbank wachhalten“** (GitHub → Actions), der alle 3 Tage kurz anfragt. Schlägt er fehl, kommt eine E-Mail von GitHub. Falls die Datenbank trotzdem einmal schläft: Die App arbeitet lokal weiter; im Supabase-Dashboard mit **Restore project** wieder starten, nach ca. 2 Minuten neu anmelden, danach gleicht alles automatisch ab.
 - **Sicherung:** Der kostenlose Tarif hat keine herunterladbaren Backups. Darum zusätzlich ab und zu **Settings → Exportieren (JSON)**.

@@ -49,16 +49,18 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
         <div className="min-h-screen flex items-center justify-center bg-field p-4">
           <div className="bg-white p-8 rounded-lg shadow-sm border border-line max-w-md w-full text-center space-y-4">
             <AlertTriangle className="w-12 h-12 text-red-500 mx-auto" />
-            <h1 className="text-xl font-bold text-ink">Ein Fehler ist aufgetreten</h1>
-            <p className="text-sm text-muted break-words">
-              {this.state.error?.message || String(this.state.error)}
-            </p>
+            <h1 className="text-xl font-bold text-ink">Da ist etwas schiefgegangen</h1>
+            <p className="text-muted">Eure Weine sind sicher gespeichert. Meist hilft es, die App neu zu laden.</p>
             <button
               onClick={() => window.location.reload()}
-              className="bg-brand text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-brand-deep transition-colors"
+              className="bg-brand text-white h-12 px-6 rounded-full font-semibold hover:bg-brand-deep transition-colors"
             >
-              Seite neu laden
+              App neu laden
             </button>
+            <details className="text-sm text-muted text-left">
+              <summary className="py-2">Technische Meldung</summary>
+              <p className="break-words">{this.state.error?.message || String(this.state.error)}</p>
+            </details>
           </div>
         </div>
       );

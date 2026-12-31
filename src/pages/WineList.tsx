@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Wine } from '../db';
 import { Link, useNavigationType } from 'react-router-dom';
-import { Search, Star, LayoutGrid, List, Sparkles, X, Bot, Plus } from 'lucide-react';
+import { Search, Star, LayoutGrid, List, Sparkles, X, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Willkommen } from '../components/Willkommen';
 import { WineImage } from '../components/WineImage';
 import { formatPreis, kaufdatumSortKey, rebsortenText } from '../lib/wineFields';
 import { wineTone } from '../lib/wineTone';
-import { getGemini, MODELS } from '../lib/ai';
+import { getGemini, kiFehlertext, MODELS } from '../lib/ai';
 import { cn } from '../lib/utils';
 import ReactMarkdown from 'react-markdown';
 
@@ -86,7 +87,8 @@ export default function WineList() {
 
       const prompt = `Du bist ein erfahrener Sommelier. Analysiere den folgenden Weinkeller und erstelle eine übersichtliche Zusammenfassung.
 Hebe Trends hervor (z.B. bevorzugte Länder, Rebsorten, Farben), identifiziere die beliebtesten Weine (basierend auf den Noten von Kirsten und Torsten) und gib vielleicht 1-2 kurze Empfehlungen, was in der Sammlung noch fehlen könnte oder was man als nächstes probieren sollte.
-Formatiere die Antwort ansprechend mit Markdown (Überschriften, Aufzählungen).
+Sprich Kirsten und Torsten mit „ihr“ an, nie mit „Sie“. Schreib einfach und kurz (höchstens 250 Wörter), ohne Begrüßung, ohne Fachwörter und ohne Emojis.
+Formatiere die Antwort mit Markdown (kurze Überschriften, Aufzählungen).
 
 Hier ist der Inhalt des Weinkellers:
 ${wineData}`;
@@ -96,14 +98,16 @@ ${wineData}`;
         contents: prompt,
       });
 
-      setAnalysisResult(response.text || 'Keine Analyse generiert.');
-    } catch (err: any) {
+      setAnalysisResult(response.text || 'Es kam keine Auswertung zurück. Bitte noch einmal versuchen.');
+    } catch (err) {
       console.error("Analysis error:", err);
-      setAnalysisError(err.message || 'Fehler bei der Generierung der Analyse.');
+      setAnalysisError(kiFehlertext(err));
     } finally {
       setAnalysisLoading(false);
     }
   };
+
+  if (alle?.length === 0) return <Willkommen />;
 
   return (
     <div>
@@ -115,16 +119,6 @@ ${wineData}`;
           </span>
         )}
       </div>
-
-      {alle?.length === 0 && (
-        <div className="mt-6 rounded-lg bg-brand-soft px-6 py-12 text-center">
-          <p className="font-label text-3xl leading-tight">Noch keine Weine</p>
-          <p className="mt-2 text-muted max-w-[32ch] mx-auto">Fotografiert ein Etikett, vergebt eure Noten, und der erste Wein steht hier.</p>
-          <Link to="/new" className="mt-6 inline-flex items-center gap-2 h-12 px-6 rounded-full bg-brand text-white font-semibold hover:bg-brand-deep transition-colors">
-            <Plus className="w-5 h-5" /> Ersten Wein eintragen
-          </Link>
-        </div>
-      )}
 
       {!!alle?.length && (
         <>
@@ -239,7 +233,7 @@ ${wineData}`;
               onClick={generateAnalysis}
               className="mt-10 w-full sm:w-auto h-12 px-6 rounded-full border border-line-strong text-brand font-semibold flex items-center justify-center gap-2 hover:bg-brand-soft transition-colors"
             >
-              <Sparkles className="w-5 h-5" /> Keller-Analyse starten
+              <Sparkles className="w-5 h-5" /> Unseren Geschmack auswerten
             </button>
           )}
         </>
@@ -262,33 +256,22 @@ ${wineData}`;
               onClick={e => e.stopPropagation()}
             >
               <div className="flex justify-between items-center p-4 border-b border-line bg-field">
-                <h2 className="text-lg font-semibold flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-brand" />
-                  KI-Keller-Analyse
+                <h2 className="font-label text-3xl font-semibold leading-none">
+                  Euer Weinkeller
                 </h2>
-                <button onClick={() => setShowAnalysis(false)} className="p-1 hover:bg-field-strong rounded-md transition-colors">
+                <button onClick={() => setShowAnalysis(false)} aria-label="Schließen" className="w-11 h-11 -mr-2 flex items-center justify-center hover:bg-field-strong rounded-full transition-colors">
                   <X className="w-5 h-5" />
                 </button>
               </div>
               
               <div className="p-6 overflow-y-auto flex-1">
                 {analysisLoading ? (
-                  <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                    <div className="w-12 h-12 rounded-full bg-brand-soft flex items-center justify-center animate-pulse">
-                      <Bot className="w-6 h-6 text-brand" />
-                    </div>
-                    <p className="text-muted font-medium">Dein Weinkeller wird analysiert...</p>
-                    <div className="flex gap-1">
-                      <div className="w-2 h-2 bg-brand rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                      <div className="w-2 h-2 bg-brand rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                      <div className="w-2 h-2 bg-brand rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-                    </div>
+                  <div role="status" className="flex flex-col items-center py-12 gap-4 text-muted">
+                    <Loader2 className="w-8 h-8 animate-spin text-brand" />
+                    <p>Eure Weine werden ausgewertet …</p>
                   </div>
                 ) : analysisError ? (
-                  <div className="text-red-600 bg-red-50 p-4 rounded-lg">
-                    <p className="font-medium">Fehler bei der Analyse:</p>
-                    <p className="text-sm mt-1">{analysisError}</p>
-                  </div>
+                  <p role="alert" className="bg-amber-100 text-amber-950 px-4 py-3 rounded-lg">{analysisError}</p>
                 ) : (
                   <div>
                     <div className="markdown-body">
@@ -298,13 +281,13 @@ ${wineData}`;
                 )}
               </div>
               
-              {!analysisLoading && !analysisError && (
+              {!analysisLoading && (
                 <div className="p-4 border-t border-line bg-field flex justify-end">
                   <button
                     onClick={generateAnalysis}
-                    className="px-4 py-2 bg-white border border-line rounded-md text-sm font-medium hover:bg-field-strong transition-colors"
+                    className="h-11 px-5 bg-white border border-line-strong rounded-full font-medium hover:bg-field-strong transition-colors"
                   >
-                    Neu analysieren
+                    {analysisError ? 'Noch einmal versuchen' : 'Neu auswerten'}
                   </button>
                 </div>
               )}

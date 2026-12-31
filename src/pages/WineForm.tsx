@@ -12,7 +12,7 @@ import { BegriffWahl, BESCHRIFTUNG, BewertungsFeld, EinfachWahl, FarbWahl, TextF
 import { showFehler, showToast } from '../lib/toast';
 import { cn } from '../lib/utils';
 import { Type } from '@google/genai';
-import { getApiKey, getGemini, MODELS, MissingApiKeyError } from '../lib/ai';
+import { getApiKey, getGemini, kiFehlertext, MODELS } from '../lib/ai';
 import { fillEmptyFields, scanLabel, SCAN_FELDER } from '../lib/labelScan';
 import { formatKaufdatum, formatPreis } from '../lib/wineFields';
 import { saveWine as persistWine, deleteWine as removeWine, restoreWine } from '../lib/wineRepo';
@@ -94,7 +94,7 @@ function WineForm({ id }: { id?: string }) {
     const bilder = [scanFrontRef.current ?? imagePreviewRef.current, scanBackRef.current].filter((b): b is string => !!b);
     if (!bilder.length) return;
     if (!getApiKey()) {
-      setScan({ state: 'error', message: 'Kein KI-Schlüssel hinterlegt – das Etikett wird nicht ausgelesen. Speichern geht trotzdem.' });
+      setScan({ state: 'error', message: 'Mit dem KI-Zugang liest die App das Etikett für dich aus. Du richtest ihn unter „Einstellungen“ ein. Eintragen geht auch ohne.' });
       return;
     }
     if (!navigator.onLine) {
@@ -158,9 +158,9 @@ function WineForm({ id }: { id?: string }) {
       } else {
          showFehler('Das Bild konnte nicht erstellt werden. Bitte noch einmal versuchen.');
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      showFehler('Das Bild konnte nicht erstellt werden: ' + err.message);
+      showFehler(kiFehlertext(err));
     } finally {
       setIsGeneratingImage(false);
     }
@@ -392,9 +392,7 @@ Mögliche Felder (alle optional):
             }
           } catch (error) {
             console.error('Error processing voice input:', error);
-            setVoiceError(error instanceof MissingApiKeyError
-              ? error.message
-              : 'Fehler bei der Verarbeitung der Spracheingabe. Bitte versuche es erneut.');
+            setVoiceError(kiFehlertext(error));
           } finally {
             setIsProcessingVoice(false);
             stream.getTracks().forEach(track => track.stop());
@@ -405,7 +403,7 @@ Mögliche Felder (alle optional):
       mediaRecorder.start();
     } catch (error) {
       console.error('Error accessing microphone:', error);
-      setVoiceError('Mikrofonzugriff verweigert oder nicht verfügbar.');
+      setVoiceError('Die App darf das Mikrofon nicht benutzen. Erlaube es in den Einstellungen deines Handys.');
     }
   };
 

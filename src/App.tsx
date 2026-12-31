@@ -16,6 +16,7 @@ import WineForm from './pages/WineForm';
 import AISearch from './pages/AISearch';
 import Settings from './pages/Settings';
 import WineDetail from './pages/WineDetail';
+import { ToastArea } from './components/ToastArea';
 import { shareApp } from './lib/share';
 import { wineTone } from './lib/wineTone';
 
@@ -90,6 +91,8 @@ function Layout({ children }: { children: React.ReactNode }) {
 
   // Weinseite und Formular haben eine eigene Kopfzeile
   const eigeneKopfzeile = /^\/(wein|edit|new)(\/|$)/.test(pathname);
+  // Beim Eintragen steht unten „Weiter“ bzw. „Speichern“ statt des Menüs
+  const istFormular = /^\/(edit|new)(\/|$)/.test(pathname);
   const isActive = (path: string) => (path === '/' ? pathname === '/' || pathname.startsWith('/wein/') : pathname === path);
 
   return (
@@ -170,7 +173,7 @@ function Layout({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Menü unten (Handy) */}
-      <nav aria-label="Hauptmenü" className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-line grid grid-cols-4 h-16 z-50 box-content pb-[env(safe-area-inset-bottom)]">
+      {!istFormular && <nav aria-label="Hauptmenü" className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-line grid grid-cols-4 h-16 z-50 box-content pb-[env(safe-area-inset-bottom)]">
         {NAV_ITEMS.map(item => (
           <Link
             key={item.path}
@@ -187,7 +190,9 @@ function Layout({ children }: { children: React.ReactNode }) {
             {item.label}
           </Link>
         ))}
-      </nav>
+      </nav>}
+
+      <ToastArea />
     </div>
   );
 }

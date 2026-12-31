@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useId, useState, useRef, useEffect } from 'react';
+import { BESCHRIFTUNG, FELD } from './FormFields';
 
 export type AutocompleteOption = string | { value: string; label: string; icon?: React.ReactNode };
 
@@ -10,6 +11,7 @@ interface AutocompleteInputProps extends Omit<React.InputHTMLAttributes<HTMLInpu
 }
 
 export function AutocompleteInput({ options, onValueChange, label, value, ...props }: AutocompleteInputProps) {
+  const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [filteredOptions, setFilteredOptions] = useState<AutocompleteOption[]>([]);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -38,7 +40,7 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
 
   return (
     <div className="relative space-y-1.5" ref={wrapperRef}>
-      {label && <label className="text-sm font-medium text-muted">{label}</label>}
+      {label && <label htmlFor={id} className={BESCHRIFTUNG}>{label}</label>}
       <input
         {...props}
         value={value || ''}
@@ -47,7 +49,8 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
           setIsOpen(true);
         }}
         onFocus={() => setIsOpen(true)}
-        className={`w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none ${props.className || ''}`}
+        id={id}
+        className={`${FELD} ${props.className || ''}`}
         autoComplete="off"
       />
       
@@ -62,7 +65,7 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
             return (
               <li
                 key={index}
-                className="px-3 py-2 text-sm cursor-pointer hover:bg-field flex items-center gap-2"
+                className="px-3 min-h-11 text-base cursor-pointer hover:bg-field flex items-center gap-2"
                 onClick={() => {
                   onValueChange(optionValue);
                   setIsOpen(false);

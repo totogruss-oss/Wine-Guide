@@ -1,25 +1,27 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import React, { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db, type Wine } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Camera, Save, ArrowLeft, X, Image as ImageIcon, Images, MapPin, Check, Mic, Loader2, Plus, Sparkles, ScanText, AlertTriangle, ChevronDown } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Camera, Check, CheckCircle2, ChevronDown, Images, Loader2, MapPin, Mic, ScanText, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { PREDEFINED_REBSORTEN, PREDEFINED_ANBAUGEBIETE, PREDEFINED_LAENDER, PREDEFINED_GESCHMACK, PREDEFINED_GERUCH } from '../data/wineData';
 import { AutocompleteInput } from '../components/AutocompleteInput';
 import { RebsortenInput } from '../components/RebsortenInput';
 import { KaufdatumInput } from '../components/KaufdatumInput';
 import { getRebsorten, normalizeWine, rebsortenText } from '../lib/wineFields';
-import { Tooltip } from '../components/Tooltip';
+import { BegriffWahl, BESCHRIFTUNG, BewertungsFeld, EinfachWahl, FarbWahl, TextFeld } from '../components/FormFields';
+import { showFehler, showToast } from '../lib/toast';
+import { cn } from '../lib/utils';
 import { Type } from '@google/genai';
 import { getApiKey, getGemini, MODELS, MissingApiKeyError } from '../lib/ai';
 import { fillEmptyFields, scanLabel, SCAN_FELDER } from '../lib/labelScan';
-import { formatKaufdatum } from '../lib/wineFields';
-import { saveWine as persistWine, deleteWine as removeWine } from '../lib/wineRepo';
+import { formatKaufdatum, formatPreis } from '../lib/wineFields';
+import { saveWine as persistWine, deleteWine as removeWine, restoreWine } from '../lib/wineRepo';
 import { compressImage } from '../lib/image';
 import { useGoBack } from '../hooks/useGoBack';
 import { useThemeColor } from '../hooks/useThemeColor';
 
 const GESCHMACKSNOTEN = ['Trocken', 'Halbtrocken', 'Feinherb', 'Lieblich', 'Süß'];
-const FARBEN = ['Weiß', 'Rot', 'Rosé', 'Orange'];
+const SCHRITTE = ['Foto', 'Angaben', 'Noten'];
 
 /**
  * Neues Formular pro Wein: Ohne den key würde React beim Wechsel von
@@ -28,23 +30,39 @@ const FARBEN = ['Weiß', 'Rot', 'Rosé', 'Orange'];
  */
 export default function WineFormRoute() {
   const { id } = useParams();
-  const location = useLocation();
-  return <WineForm key={location.key} id={id} />;
+  return <WineForm key={id ?? 'neu'} id={id} />;
 }
 
 function WineForm({ id }: { id?: string }) {
   const navigate = useNavigate();
   useThemeColor('#ffffff');
   const goBack = useGoBack(id ? `/wein/${id}` : '/');
+  const [searchParams] = useSearchParams();
+  /** Neuer Wein: Schritt 1–3. Steht in der Adresse, damit „Zurück“ am Handy einen Schritt zurückgeht. */
+  const schritt = id ? 0 : Math.min(3, Math.max(1, Number(searchParams.get('schritt')) || 1));
+  const startIdx = useRef<number>(window.history.state?.idx ?? 0);
+  const goSchritt = (n: number) => {
+    // Erledigte Hinweise nicht in den nächsten Schritt mitnehmen
+    setScan(prev => (prev.state === 'error' || n === 3 && prev.state === 'done' ? { state: 'idle', message: '' } : prev));
+    setVoiceError(null);
+    navigate(`/new?schritt=${n}`);
+  };
+  useEffect(() => {
+    // Nach einem Neuladen mitten im Ablauf sind die Eingaben weg: vorne beginnen
+    if (schritt > 1) navigate('/new', { replace: true });
+  }, []);
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [schritt]);
+  const [nameFehlt, setNameFehlt] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [wine, setWine] = useState<Partial<Wine>>({
     name: '',
     geruch: [],
     geschmack: [],
     kaufdatum: new Date().toISOString().split('T')[0],
   });
+  /** Stand beim Öffnen – um zu erkennen, ob beim Abbrechen etwas verloren ginge */
+  const startStand = useRef(JSON.stringify(wine));
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [customGeruch, setCustomGeruch] = useState('');
-  const [customGeschmack, setCustomGeschmack] = useState('');
   const [isLocating, setIsLocating] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isProcessingVoice, setIsProcessingVoice] = useState(false);
@@ -66,7 +84,7 @@ function WineForm({ id }: { id?: string }) {
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 1}px`;
-  }, [wine.name]);
+  }, [wine.name, schritt]);
   const wineRef = useRef(wine);
   useEffect(() => { wineRef.current = wine; }, [wine]);
   const imagePreviewRef = useRef(imagePreview);
@@ -89,7 +107,9 @@ function WineForm({ id }: { id?: string }) {
       const { filled } = fillEmptyFields(wineRef.current, result);
       setWine(prev => fillEmptyFields(prev, result).wine);
       setScan(filled.length
-        ? { state: 'done', message: `${filled.length} ${filled.length === 1 ? 'Feld' : 'Felder'} vom Etikett übernommen (${filled.map(f => SCAN_FELDER[f]).join(', ')}) – bitte kurz prüfen.` }
+        ? { state: 'done', message: filled.length === 1
+            ? `${SCAN_FELDER[filled[0]]} vom Etikett übernommen. Bitte kurz prüfen.`
+            : `${filled.length} Angaben vom Etikett übernommen. Bitte kurz prüfen.` }
         : { state: 'done', message: 'Etikett gelesen – keine neuen Angaben gefunden. Vorhandene Einträge bleiben unverändert.' });
     } catch (err) {
       console.error('Etikett-Scan fehlgeschlagen:', err);
@@ -136,11 +156,11 @@ function WineForm({ id }: { id?: string }) {
          setWine(prev => ({ ...prev, image: imageUrl }));
          setImagePreview(imageUrl);
       } else {
-         alert('Das Bild konnte nicht generiert werden.');
+         showFehler('Das Bild konnte nicht erstellt werden. Bitte noch einmal versuchen.');
       }
     } catch (err: any) {
       console.error(err);
-      alert('Fehler bei der Bildgenerierung: ' + err.message);
+      showFehler('Das Bild konnte nicht erstellt werden: ' + err.message);
     } finally {
       setIsGeneratingImage(false);
     }
@@ -171,21 +191,21 @@ function WineForm({ id }: { id?: string }) {
   const anbaugebiete = Array.from(new Set([...PREDEFINED_ANBAUGEBIETE, ...(dbAnbaugebiete || [])])).filter(Boolean).sort();
   const winzerList = (dbWinzer || []).filter(Boolean).sort();
 
-  const detailsSummary = [
-    wine.farbe,
-    getRebsorten(wine).join(', '),
-    [wine.land, wine.anbaugebiet].filter(Boolean).join(' / '),
-    wine.jahrgang,
+  const weitereSummary = [
     wine.geschmacksnote,
     wine.winzer,
-    formatKaufdatum(wine.kaufdatum),
+    wine.preis && formatPreis(wine.preis),
+    wine.kaufdatum && `Gekauft ${formatKaufdatum(wine.kaufdatum)}`,
+    wine.kaufort,
   ].filter(Boolean).join(' · ');
 
   useEffect(() => {
     if (id) {
       db.wines.get(Number(id)).then(w => {
         if (w) {
-          setWine(normalizeWine(w));
+          const geladen = normalizeWine(w);
+          setWine(geladen);
+          startStand.current = JSON.stringify(geladen);
           if (w.image) setImagePreview(w.image);
         }
       });
@@ -228,20 +248,9 @@ function WineForm({ id }: { id?: string }) {
     reader.readAsDataURL(file);
   };
 
-  const toggleTag = (field: 'geruch' | 'geschmack', tag: string) => {
-    setWine(prev => {
-      const current = prev[field] || [];
-      if (current.includes(tag)) {
-        return { ...prev, [field]: current.filter(t => t !== tag) };
-      } else {
-        return { ...prev, [field]: [...current, tag] };
-      }
-    });
-  };
-
   const handleGetLocation = () => {
     if (!navigator.geolocation) {
-      alert('Geolokalisierung wird von deinem Browser nicht unterstützt.');
+      showFehler('Dieser Browser kann den Standort nicht bestimmen.');
       return;
     }
     setIsLocating(true);
@@ -258,7 +267,7 @@ function WineForm({ id }: { id?: string }) {
       },
       (error) => {
         console.error(error);
-        alert('Fehler beim Abrufen des Standorts.');
+        showFehler('Der Standort war nicht abrufbar. Ist er für die App erlaubt?');
         setIsLocating(false);
       }
     );
@@ -378,6 +387,8 @@ Mögliche Felder (alle optional):
                 });
                 return merged;
               });
+              setScan({ state: 'done', message: 'Diktat übernommen. Bitte kurz prüfen.' });
+              if (schritt === 1) goSchritt(2);
             }
           } catch (error) {
             console.error('Error processing voice input:', error);
@@ -398,571 +409,357 @@ Mögliche Felder (alle optional):
     }
   };
 
-  const saveWine = async () => {
-    if (!wine.name) {
-      alert('Bitte einen Namen eingeben.');
-      return;
-    }
+  const patch = (teil: Partial<Wine>) => setWine(prev => ({ ...prev, ...teil }));
 
-    const savedId = await persistWine(wine);
-    // Danach die Weinseite zeigen: beim Bearbeiten liegt sie im Verlauf direkt davor
-    if (id) goBack();
-    else navigate(`/wein/${savedId}`, { replace: true });
+  /** Ohne Namen geht es nicht weiter – der Hinweis steht direkt am Feld. */
+  const namePruefen = () => {
+    if (wine.name?.trim()) return true;
+    setNameFehlt(true);
+    nameRef.current?.focus();
+    return false;
+  };
+
+  const saveWine = async () => {
+    if (isSaving || !namePruefen()) return;
+    setIsSaving(true);
+    try {
+      const savedId = await persistWine({ ...wine, name: wine.name!.trim() });
+      showToast(`„${wine.name!.trim()}“ ist gespeichert.`);
+      // Danach die Weinseite zeigen: beim Bearbeiten liegt sie im Verlauf direkt davor
+      if (id) return goBack();
+      // Neuer Wein: die Schritte aus dem Verlauf nehmen, damit „Zurück“ nicht ins leere Formular führt
+      const ziel = () => navigate(`/wein/${savedId}`, { replace: true });
+      const tiefe = (window.history.state?.idx ?? 0) - startIdx.current;
+      if (tiefe > 0) {
+        window.addEventListener('popstate', ziel, { once: true });
+        navigate(-tiefe);
+      } else ziel();
+    } catch (err) {
+      console.error('Speichern fehlgeschlagen:', err);
+      showFehler('Speichern hat nicht geklappt. Bitte noch einmal versuchen.');
+      setIsSaving(false);
+    }
   };
 
   const deleteWine = async () => {
-    if (id && window.confirm('Wein wirklich löschen?')) {
-      await removeWine(Number(id));
-      navigate('/');
+    const geloescht = await removeWine(Number(id));
+    navigate('/');
+    if (geloescht) {
+      showToast(`„${geloescht.name}“ ist gelöscht.`, { label: 'Rückgängig', onClick: () => void restoreWine(geloescht) });
     }
   };
 
-  return (
-    <div className="max-w-2xl mx-auto pb-12">
-      <div className="flex items-center justify-between mb-6 sticky top-0 bg-white pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 z-20 border-b border-line">
-        <div className="flex items-center gap-2">
-          <button onClick={goBack} aria-label="Zurück" className="w-11 h-11 -ml-2 flex items-center justify-center hover:bg-field rounded-full transition-colors">
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <h1 className="font-label text-2xl font-semibold leading-none">{id ? 'Wein bearbeiten' : 'Neuer Wein'}</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button 
-            onClick={handleVoiceInput} 
-            disabled={isProcessingVoice}
-            className={`flex items-center gap-2 px-3 h-11 rounded-full font-medium text-sm transition-colors border ${isListening ? 'bg-red-50 text-red-600 border-red-200 animate-pulse' : 'bg-white text-ink border-line hover:bg-field'}`}
-            aria-label={isListening ? 'Aufnahme stoppen' : 'Diktieren'}
-            title={isListening ? "Aufnahme stoppen" : "Wein per Spracheingabe erfassen"}
-          >
-            {isProcessingVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : (isListening ? <div className="w-3 h-3 bg-red-600 rounded-sm" /> : <Mic className="w-4 h-4" />)}
-            <span className="hidden sm:inline">{isListening ? 'Aufnahme stoppen' : isProcessingVoice ? 'Verarbeitet...' : 'Diktieren'}</span>
-          </button>
-          <button onClick={saveWine} className="flex items-center gap-2 bg-brand text-white px-4 h-11 rounded-full font-semibold text-sm hover:bg-brand-deep transition-colors">
-            <Save className="w-4 h-4 hidden sm:block" /> Speichern
-          </button>
-        </div>
-      </div>
+  const zurueck = () => {
+    if (schritt > 1) return navigate(-1);
+    const geaendert = JSON.stringify(wine) !== startStand.current;
+    if (geaendert && !window.confirm(id ? 'Änderungen verwerfen?' : 'Eintragen abbrechen? Foto und Eingaben gehen verloren.')) return;
+    goBack();
+  };
 
+  const hatFoto = !!(imagePreview || backPreview);
+  const zweitKnopf = 'min-h-12 px-4 rounded-lg border border-line-strong bg-white font-medium flex items-center justify-center gap-2 hover:bg-field transition-colors disabled:opacity-50';
+  const hauptKnopf = 'h-14 flex-1 px-5 rounded-full bg-brand text-white text-lg font-semibold flex items-center justify-center gap-2 hover:bg-brand-deep transition-colors disabled:opacity-60';
+  const nebenKnopf = 'h-14 px-5 rounded-full border border-line-strong bg-white font-semibold flex items-center justify-center hover:bg-field transition-colors disabled:opacity-60';
+
+  // ---------- Bausteine (Neu: auf drei Schritte verteilt, Bearbeiten: alles auf einer Seite) ----------
+
+  const diktieren = (className: string) => (
+    <button
+      type="button"
+      onClick={handleVoiceInput}
+      disabled={isProcessingVoice}
+      className={cn(className, isListening && 'bg-red-50 text-red-700 border-red-300 hover:bg-red-100')}
+    >
+      {isProcessingVoice ? <Loader2 className="w-5 h-5 animate-spin" /> : isListening ? <Square className="w-4 h-4 fill-current" /> : <Mic className="w-5 h-5" />}
+      {isListening ? 'Fertig' : isProcessingVoice ? 'Moment …' : 'Diktieren'}
+    </button>
+  );
+
+  const hinweise = (
+    <>
       {voiceError && (
-        <div className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 rounded-md text-sm flex items-center justify-between">
-          <span>{voiceError}</span>
-          <button onClick={() => setVoiceError(null)} className="p-1 hover:bg-red-100 rounded-md">
-            <X className="w-4 h-4" />
+        <Hinweis art="fehler" onClose={() => setVoiceError(null)}>{voiceError}</Hinweis>
+      )}
+      {scan.state !== 'idle' && (
+        <Hinweis
+          art={scan.state === 'scanning' ? 'laeuft' : scan.state === 'error' ? 'fehler' : 'fertig'}
+          onClose={scan.state === 'scanning' ? undefined : () => setScan({ state: 'idle', message: '' })}
+        >
+          {scan.message}
+        </Hinweis>
+      )}
+    </>
+  );
+
+  const kiBild = (
+    <button type="button" onClick={generateAIImage} disabled={isGeneratingImage} className={cn(zweitKnopf, 'w-full')}>
+      {isGeneratingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
+      {isGeneratingImage ? 'Bild wird erstellt …' : 'Flaschenbild von der KI erstellen lassen'}
+    </button>
+  );
+
+  const foto = (
+    <div className="space-y-3">
+      {imagePreview ? (
+        <>
+          <img src={imagePreview} alt="Vorderseite des Weins" className="w-full h-72 object-contain bg-field rounded-lg" />
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => pickPhoto('front', 'camera')} className={zweitKnopf}><Camera className="w-5 h-5 shrink-0" /> Neues Foto</button>
+            <button type="button" onClick={() => pickPhoto('front', 'gallery')} className={zweitKnopf}><Images className="w-5 h-5 shrink-0" /> Galerie</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => pickPhoto('front', 'camera')}
+            className={cn('w-full rounded-lg bg-brand text-white flex flex-col items-center justify-center gap-3 hover:bg-brand-deep transition-colors', id ? 'h-40' : 'h-[min(38dvh,18rem)]')}
+          >
+            <Camera className="w-12 h-12" strokeWidth={1.5} />
+            <span className="text-xl font-semibold">Etikett fotografieren</span>
           </button>
+          <button type="button" onClick={() => pickPhoto('front', 'gallery')} className={cn(zweitKnopf, 'w-full')}>
+            <Images className="w-5 h-5" /> Foto aus der Galerie wählen
+          </button>
+        </>
+      )}
+
+      {hatFoto && (
+        <div className="rounded-lg bg-field p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            {backPreview && <img src={backPreview} alt="Rückseite des Weins" className="w-14 h-14 object-cover rounded" />}
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{backPreview ? 'Rückseite ist dabei' : 'Auch die Rückseite?'}</p>
+              <p className="text-sm text-muted">{backPreview ? 'Sie wird nur ausgelesen, nicht gespeichert.' : 'Freiwillig. Dort stehen oft Geschmack und Speiseempfehlung.'}</p>
+            </div>
+            {backPreview && (
+              <button type="button" onClick={removeBack} aria-label="Rückseite entfernen" className="w-11 h-11 shrink-0 flex items-center justify-center rounded-full hover:bg-field-strong">
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+          {!backPreview && (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => pickPhoto('back', 'camera')} className={zweitKnopf}><Camera className="w-5 h-5 shrink-0" /> Foto</button>
+              <button type="button" onClick={() => pickPhoto('back', 'gallery')} className={zweitKnopf}><Images className="w-5 h-5 shrink-0" /> Galerie</button>
+            </div>
+          )}
         </div>
       )}
 
-      <div className="space-y-8">
-        {/* Basic Info */}
-        <section className="space-y-4">
-          <div>
-            {/* Mehrzeilig, damit auch lange Namen ganz zu lesen sind */}
-            <textarea
-              ref={nameRef}
-              rows={1}
-              aria-label="Name des Weins"
-              placeholder="Name des Weins *"
-              value={wine.name || ''}
-              onChange={e => setWine({ ...wine, name: e.target.value.replace(/\n/g, ' ') })}
-              className="block w-full font-label text-4xl leading-[1.1] font-semibold bg-transparent border-b border-line-strong focus:border-brand pb-2 outline-none resize-none overflow-hidden"
-            />
-          </div>
+      {hatFoto && (scan.state === 'idle' || scan.state === 'error') && (
+        <button type="button" onClick={() => void runScan()} className={cn(zweitKnopf, 'w-full')}>
+          <ScanText className="w-5 h-5" /> Etikett auslesen
+        </button>
+      )}
+    </div>
+  );
 
-          {/* Image Upload */}
-          <div 
-            className="relative h-64 w-full bg-field rounded-lg border-2 border-dashed border-line flex flex-col items-center justify-center hover:bg-field-strong transition-colors overflow-hidden"
-          >
-            {imagePreview ? (
-              <>
-                <img src={imagePreview} alt="Preview" className="w-full h-full object-contain" />
-                <div className="absolute inset-0 bg-black/40 opacity-0 hover:opacity-100 transition-opacity flex flex-col justify-center items-center gap-3 text-white">
-                  <button 
-                    onClick={generateAIImage}
-                    disabled={isGeneratingImage}
-                    className="flex items-center gap-2 px-4 py-2 bg-brand hover:bg-brand-deep rounded-md transition-colors text-sm font-medium disabled:opacity-50"
-                  >
-                    {isGeneratingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    Neues KI-Bild
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-muted p-4 gap-4">
-                <button
-                  onClick={(e) => { e.stopPropagation(); pickPhoto('front', 'camera'); }}
-                  className="flex flex-col items-center gap-2 hover:text-ink transition-colors"
-                >
-                  <ImageIcon className="w-8 h-8" />
-                  <span className="text-sm font-medium">Etikett fotografieren</span>
-                </button>
-                
-                <div className="flex items-center gap-2 w-full max-w-[200px]">
-                  <div className="h-px bg-line-strong flex-1" />
-                  <span className="text-xs text-muted uppercase tracking-wider font-semibold">Oder</span>
-                  <div className="h-px bg-line-strong flex-1" />
-                </div>
+  const name = (
+    <div>
+      <label htmlFor="wein-name" className={BESCHRIFTUNG}>Name des Weins</label>
+      {/* Mehrzeilig, damit auch lange Namen ganz zu lesen sind */}
+      <textarea
+        id="wein-name"
+        ref={nameRef}
+        rows={1}
+        value={wine.name || ''}
+        onChange={e => { setNameFehlt(false); patch({ name: e.target.value.replace(/\n/g, ' ') }); }}
+        aria-invalid={nameFehlt}
+        aria-describedby={nameFehlt ? 'wein-name-fehlt' : undefined}
+        placeholder="z. B. Riesling Kabinett"
+        className={cn('block w-full mt-1 font-label text-4xl leading-[1.15] font-semibold bg-transparent border-b-2 pb-1.5 outline-none resize-none overflow-hidden placeholder:font-normal', nameFehlt ? 'border-red-600' : 'border-line-strong focus:border-brand')}
+      />
+      {nameFehlt && <p id="wein-name-fehlt" role="alert" className="mt-2 text-red-700 font-medium">Bitte gib dem Wein noch einen Namen.</p>}
+    </div>
+  );
 
-                <button 
-                  onClick={generateAIImage}
-                  disabled={isGeneratingImage}
-                  className="flex items-center gap-2 px-4 py-2 bg-brand-soft text-brand hover:bg-line rounded-full text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  {isGeneratingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  {isGeneratingImage ? 'Wird generiert...' : 'Etikett mit KI generieren'}
-                </button>
-              </div>
-            )}
-            {/* Kamera direkt öffnen bzw. Galerie – zwei Felder, weil Android sonst oft nur die Galerie anbietet */}
-            <input type="file" accept="image/*" capture="environment" className="hidden" ref={cameraInputRef} onChange={handleImageUpload} />
-            <input type="file" accept="image/*" className="hidden" ref={galleryInputRef} onChange={handleImageUpload} />
-          </div>
+  const kernangaben = (
+    <div className="space-y-6">
+      <FarbWahl value={wine.farbe} onChange={farbe => patch({ farbe })} />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <TextFeld label="Jahrgang" type="number" inputMode="numeric" value={wine.jahrgang || ''} onChange={e => patch({ jahrgang: parseInt(e.target.value) || undefined })} />
+        <RebsortenInput
+          label="Rebsorte"
+          options={rebsorten}
+          value={getRebsorten(wine)}
+          onChange={val => patch({ rebsorten: val, rebsorte: val.join(', ') || undefined })}
+        />
+        <AutocompleteInput label="Land" options={laender} value={wine.land || ''} onValueChange={land => patch({ land })} />
+        <AutocompleteInput label="Anbaugebiet" options={anbaugebiete} value={wine.anbaugebiet || ''} onValueChange={anbaugebiet => patch({ anbaugebiet })} />
+      </div>
+    </div>
+  );
 
-          {/* Fotos: Vorderseite (wird gespeichert) und Rückseite (nur zum Auslesen) */}
+  const kartenZiel = wine.locationCoords ? `${wine.locationCoords.lat},${wine.locationCoords.lng}` : wine.kaufort;
+  const weitereAngaben = (
+    <details
+      open={detailsOpen}
+      onToggle={e => setDetailsOpen((e.currentTarget as HTMLDetailsElement).open)}
+      className="group border-y border-line"
+    >
+      <summary className="flex items-center justify-between gap-3 py-4 list-none select-none">
+        <span className="min-w-0">
+          <span className="block font-semibold text-lg">Weitere Angaben</span>
+          <span className="block text-sm text-muted truncate">{weitereSummary || 'Süße, Winzer, Preis, Kaufort, Geschmack …'}</span>
+        </span>
+        <ChevronDown className="w-6 h-6 shrink-0 text-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-6 pt-2 pb-6">
+        <EinfachWahl label="Süße" options={GESCHMACKSNOTEN} value={wine.geschmacksnote} onChange={geschmacksnote => patch({ geschmacksnote })} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <AutocompleteInput label="Winzer" options={winzerList} value={wine.winzer || ''} onValueChange={winzer => patch({ winzer })} />
+          <TextFeld label="Preis in Euro" type="number" inputMode="decimal" step="0.01" value={wine.preis || ''} onChange={e => patch({ preis: parseFloat(e.target.value) || undefined })} />
+          <KaufdatumInput value={wine.kaufdatum} onChange={kaufdatum => patch({ kaufdatum })} />
           <div className="space-y-2">
-            <PhotoRow
-              title="Vorderseite"
-              hint={imagePreview ? 'Foto ersetzen' : undefined}
-              onCamera={() => pickPhoto('front', 'camera')}
-              onGallery={() => pickPhoto('front', 'gallery')}
-            />
-            <PhotoRow
-              title="Rückseite"
-              hint={backPreview ? 'wird mit ausgelesen, nicht gespeichert' : 'optional – dort stehen oft Geschmack und Speiseempfehlung'}
-              thumb={backPreview}
-              onRemove={backPreview ? removeBack : undefined}
-              onCamera={() => pickPhoto('back', 'camera')}
-              onGallery={() => pickPhoto('back', 'gallery')}
-            />
-          </div>
-
-          {/* Etikett-Scan */}
-          {scan.state !== 'idle' && (
-            <div
-              className={`p-3 rounded-md text-sm flex items-start justify-between gap-2 border ${scan.state === 'error' ? 'bg-amber-50 border-amber-200 text-amber-800' : scan.state === 'scanning' ? 'bg-brand-soft border-line-strong text-brand' : 'bg-green-50 border-green-200 text-green-800'}`}
-              role="status"
-            >
-              <span className="flex items-start gap-2">
-                {scan.state === 'scanning' ? <Loader2 className="w-4 h-4 mt-0.5 shrink-0 animate-spin" /> : scan.state === 'error' ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <ScanText className="w-4 h-4 mt-0.5 shrink-0" />}
-                <span>{scan.message}</span>
-              </span>
-              {scan.state !== 'scanning' && (
-                <button type="button" onClick={() => setScan({ state: 'idle', message: '' })} className="p-0.5 rounded hover:bg-black/5" aria-label="Hinweis schließen">
-                  <X className="w-4 h-4" />
-                </button>
+            <TextFeld label="Gekauft oder getrunken in" placeholder="Geschäft, Restaurant, Ort …" value={wine.kaufort || ''} onChange={e => patch({ kaufort: e.target.value })} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <button type="button" onClick={handleGetLocation} disabled={isLocating} className={cn(zweitKnopf, 'min-h-11')}>
+                {isLocating ? <Loader2 className="w-5 h-5 animate-spin" /> : wine.locationCoords ? <Check className="w-5 h-5" /> : <MapPin className="w-5 h-5" />}
+                {wine.locationCoords ? 'Standort gemerkt' : 'Ich bin gerade hier'}
+              </button>
+              {kartenZiel && (
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(kartenZiel)}`} target="_blank" rel="noopener noreferrer" className="h-11 flex items-center text-brand underline underline-offset-4">
+                  Auf der Karte ansehen
+                </a>
               )}
             </div>
-          )}
-          {(imagePreview || backPreview) && scan.state !== 'scanning' && (
-            <button
-              type="button"
-              onClick={() => void runScan()}
-              className="flex items-center gap-2 px-3 py-1.5 bg-white border border-line rounded-md text-sm font-medium text-ink hover:bg-field transition-colors"
-            >
-              <ScanText className="w-4 h-4" /> Etikett auslesen
-            </button>
-          )}
-        </section>
-
-        {/* Ratings */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-4 bg-field p-4 rounded-lg">
-            <h3 className="font-semibold">Bewertung Kirsten</h3>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Note (1-10)</label>
-              <div className="flex gap-1">
-                {[1,2,3,4,5,6,7,8,9,10].map(n => (
-                  <button
-                    key={n}
-                    aria-label={`Kirsten: Note ${n}`}
-                    onClick={() => setWine({ ...wine, noteKirsten: n })}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteKirsten || 0) >= n ? 'bg-brand text-white' : 'bg-white text-muted hover:bg-brand-soft'}`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Kommentar</label>
-              <textarea
-                value={wine.kommentarKirsten || ''}
-                onChange={e => setWine({ ...wine, kommentarKirsten: e.target.value })}
-                rows={3}
-                className="w-full p-2 bg-white border border-transparent focus:border-line rounded-md text-sm outline-none resize-none"
-              />
-            </div>
           </div>
+        </div>
+        <BegriffWahl label="Geruch" vorschlaege={PREDEFINED_GERUCH} value={wine.geruch} onChange={geruch => patch({ geruch })} />
+        <BegriffWahl label="Geschmack" vorschlaege={PREDEFINED_GESCHMACK} value={wine.geschmack} onChange={geschmack => patch({ geschmack })} />
+        <TextFeld label="Besonderheiten" placeholder="z. B. bio oder vegan" value={wine.besonderheiten || ''} onChange={e => patch({ besonderheiten: e.target.value })} />
+      </div>
+    </details>
+  );
 
-          <div className="space-y-4 bg-field p-4 rounded-lg">
-            <h3 className="font-semibold">Bewertung Torsten</h3>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Note (1-10)</label>
-              <div className="flex gap-1">
-                {[1,2,3,4,5,6,7,8,9,10].map(n => (
-                  <button
-                    key={n}
-                    aria-label={`Torsten: Note ${n}`}
-                    onClick={() => setWine({ ...wine, noteTorsten: n })}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteTorsten || 0) >= n ? 'bg-brand text-white' : 'bg-white text-muted hover:bg-brand-soft'}`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Kommentar</label>
-              <textarea
-                value={wine.kommentarTorsten || ''}
-                onChange={e => setWine({ ...wine, kommentarTorsten: e.target.value })}
-                rows={3}
-                className="w-full p-2 bg-white border border-transparent focus:border-line rounded-md text-sm outline-none resize-none"
-              />
-            </div>
-          </div>
-        </section>
+  const bewertungen = (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-8">
+      <BewertungsFeld name="Kirsten" note={wine.noteKirsten} kommentar={wine.kommentarKirsten} onNote={noteKirsten => patch({ noteKirsten })} onKommentar={kommentarKirsten => patch({ kommentarKirsten })} />
+      <BewertungsFeld name="Torsten" note={wine.noteTorsten} kommentar={wine.kommentarTorsten} onNote={noteTorsten => patch({ noteTorsten })} onKommentar={kommentarTorsten => patch({ kommentarTorsten })} />
+    </div>
+  );
 
-        {/* Details: eingeklappt, damit das Eintragen schnell bleibt */}
-        <details
-          open={detailsOpen}
-          onToggle={e => setDetailsOpen((e.currentTarget as HTMLDetailsElement).open)}
-          className="group border-t border-line pt-4"
-        >
-          <summary className="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
-            <span className="min-w-0">
-              <span className="block font-semibold">Details</span>
-              <span className="block text-xs text-muted truncate">{detailsSummary || 'Farbe, Rebsorte, Herkunft, Geruch & Geschmack …'}</span>
-            </span>
-            <ChevronDown className="w-5 h-5 shrink-0 text-muted transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="space-y-8 pt-6">
-          {/* Characteristics */}
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Farbe</label>
-              <select
-                value={wine.farbe || ''}
-                onChange={e => setWine({ ...wine, farbe: e.target.value })}
-                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-              >
-                <option value="">Auswählen...</option>
-                {FARBEN.map(f => <option key={f} value={f}>{f}</option>)}
-              </select>
-            </div>
+  return (
+    <div className="max-w-2xl mx-auto pb-24">
+      <header className="sticky top-0 bg-white pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 z-20">
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={zurueck} aria-label={schritt > 1 ? 'Einen Schritt zurück' : 'Abbrechen'} className="w-11 h-11 -ml-2.5 shrink-0 flex items-center justify-center hover:bg-field rounded-full transition-colors">
+            {schritt > 1 ? <ArrowLeft className="w-6 h-6" /> : <X className="w-6 h-6" />}
+          </button>
+          <span className="flex-1 min-w-0 truncate font-semibold text-lg">{id ? 'Wein bearbeiten' : 'Neuer Wein'}</span>
+          {schritt !== 1 && diktieren('h-11 px-3.5 rounded-full border border-line-strong text-[15px] font-medium flex items-center gap-1.5 hover:bg-field transition-colors')}
+        </div>
+        {!id && (
+          <ol className="mt-2 grid grid-cols-3 gap-2" aria-label="Fortschritt">
+            {SCHRITTE.map((titel, i) => (
+              <li key={titel} aria-current={schritt === i + 1 ? 'step' : undefined} className={cn('text-sm', schritt === i + 1 ? 'font-semibold' : 'text-muted')}>
+                <span className={cn('block h-1.5 rounded-full mb-1.5 transition-colors', i < schritt ? 'bg-brand' : 'bg-line')} />
+                {titel}
+              </li>
+            ))}
+          </ol>
+        )}
+      </header>
 
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Geschmacksnote</label>
-              <select
-                value={wine.geschmacksnote || ''}
-                onChange={e => setWine({ ...wine, geschmacksnote: e.target.value })}
-                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-              >
-                <option value="">Auswählen...</option>
-                {GESCHMACKSNOTEN.map(g => <option key={g} value={g}>{g}</option>)}
-              </select>
-            </div>
-          </section>
+      {/* Kamera direkt öffnen bzw. Galerie – zwei Felder, weil Android sonst oft nur die Galerie anbietet */}
+      <input type="file" accept="image/*" capture="environment" className="hidden" ref={cameraInputRef} onChange={handleImageUpload} />
+      <input type="file" accept="image/*" className="hidden" ref={galleryInputRef} onChange={handleImageUpload} />
 
-          {/* Tags */}
-          <section className="space-y-6">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted">Geruch</label>
-              <div className="flex flex-wrap gap-2">
-                {PREDEFINED_GERUCH.map(tag => {
-                  const isActive = wine.geruch?.includes(tag.term);
-                  return (
-                    <Tooltip key={tag.term} content={tag.description}>
-                      <button
-                        type="button"
-                        onClick={() => toggleTag('geruch', tag.term)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-brand text-white border-brand' : 'bg-white text-muted border-line hover:bg-field'}`}
-                      >
-                        {tag.term}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-                {wine.geruch?.filter(t => !PREDEFINED_GERUCH.some(pt => pt.term === t)).map(tag => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleTag('geruch', tag)}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-brand-soft text-brand border-line-strong hover:bg-line"
-                    title="Eigenen Begriff entfernen"
-                  >
-                    {tag}
-                    <X className="w-3 h-3" />
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="text"
-                  value={customGeruch}
-                  onChange={e => setCustomGeruch(e.target.value)}
-                  placeholder="Eigener Begriff..."
-                  className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand/20"
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (customGeruch.trim()) {
-                        if (!wine.geruch?.includes(customGeruch.trim())) {
-                          setWine({ ...wine, geruch: [...(wine.geruch || []), customGeruch.trim()] });
-                        }
-                        setCustomGeruch('');
-                      }
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customGeruch.trim()) {
-                      if (!wine.geruch?.includes(customGeruch.trim())) {
-                        setWine({ ...wine, geruch: [...(wine.geruch || []), customGeruch.trim()] });
-                      }
-                      setCustomGeruch('');
-                    }
-                  }}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-field border border-line rounded-md text-sm font-medium hover:bg-line text-ink transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Hinzufügen
-                </button>
-              </div>
-            </div>
+      <div className="pt-4 space-y-6">
+        {schritt === 1 && (
+          <>
+            <SchrittTitel titel="Zeig mir das Etikett">
+              {getApiKey() ? 'Name, Jahrgang und Herkunft trage ich dann für dich ein.' : 'Das Foto erscheint später in eurer Weinliste.'}
+            </SchrittTitel>
+            {hinweise}
+            {foto}
+            {!hatFoto && diktieren(cn(zweitKnopf, 'w-full'))}
+          </>
+        )}
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-muted">Geschmack</label>
-              <div className="flex flex-wrap gap-2">
-                {PREDEFINED_GESCHMACK.map(tag => {
-                  const isActive = wine.geschmack?.includes(tag.term);
-                  return (
-                    <Tooltip key={tag.term} content={tag.description}>
-                      <button
-                        type="button"
-                        onClick={() => toggleTag('geschmack', tag.term)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-brand text-white border-brand' : 'bg-white text-muted border-line hover:bg-field'}`}
-                      >
-                        {tag.term}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-                {wine.geschmack?.filter(t => !PREDEFINED_GESCHMACK.some(pt => pt.term === t)).map(tag => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleTag('geschmack', tag)}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-brand-soft text-brand border-line-strong hover:bg-line"
-                    title="Eigenen Begriff entfernen"
-                  >
-                    {tag}
-                    <X className="w-3 h-3" />
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="text"
-                  value={customGeschmack}
-                  onChange={e => setCustomGeschmack(e.target.value)}
-                  placeholder="Eigener Begriff..."
-                  className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand/20"
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (customGeschmack.trim()) {
-                        if (!wine.geschmack?.includes(customGeschmack.trim())) {
-                          setWine({ ...wine, geschmack: [...(wine.geschmack || []), customGeschmack.trim()] });
-                        }
-                        setCustomGeschmack('');
-                      }
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customGeschmack.trim()) {
-                      if (!wine.geschmack?.includes(customGeschmack.trim())) {
-                        setWine({ ...wine, geschmack: [...(wine.geschmack || []), customGeschmack.trim()] });
-                      }
-                      setCustomGeschmack('');
-                    }
-                  }}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-field border border-line rounded-md text-sm font-medium hover:bg-line text-ink transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Hinzufügen
-                </button>
-              </div>
-            </div>
-          </section>
+        {schritt === 2 && (
+          <>
+            <SchrittTitel titel={wine.name ? 'Stimmt das so?' : 'Welcher Wein ist es?'}>
+              Nur der Name muss sein, alles andere ist freiwillig.
+            </SchrittTitel>
+            {hinweise}
+            {name}
+            {kernangaben}
+            {weitereAngaben}
+            {!imagePreview && kiBild}
+          </>
+        )}
 
-          {/* Details */}
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <RebsortenInput
-              label="Rebsorte(n)"
-              options={rebsorten}
-              value={getRebsorten(wine)}
-              onChange={(val) => setWine(prev => ({ ...prev, rebsorten: val, rebsorte: val.join(', ') || undefined }))}
-            />
-
-            <AutocompleteInput
-              label="Winzer"
-              options={winzerList}
-              value={wine.winzer || ''}
-              onValueChange={(val) => setWine({ ...wine, winzer: val })}
-            />
-
-            <AutocompleteInput
-              label="Land"
-              options={laender}
-              value={wine.land || ''}
-              onValueChange={(val) => setWine({ ...wine, land: val })}
-            />
-
-            <AutocompleteInput
-              label="Anbaugebiet"
-              options={anbaugebiete}
-              value={wine.anbaugebiet || ''}
-              onValueChange={(val) => setWine({ ...wine, anbaugebiet: val })}
-            />
-
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Jahrgang</label>
-              <input
-                type="number"
-                value={wine.jahrgang || ''}
-                onChange={e => setWine({ ...wine, jahrgang: parseInt(e.target.value) || undefined })}
-                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Preis (€)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={wine.preis || ''}
-                onChange={e => setWine({ ...wine, preis: parseFloat(e.target.value) || undefined })}
-                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-              />
-            </div>
-
-            <KaufdatumInput
-              value={wine.kaufdatum}
-              onChange={(val) => setWine(prev => ({ ...prev, kaufdatum: val }))}
-            />
-
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted">Kauf- / Genussort</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={wine.kaufort || ''}
-                  onChange={e => setWine({ ...wine, kaufort: e.target.value })}
-                  className="flex-1 p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-                  placeholder="Geschäft, Restaurant, Ort..."
-                />
-                <button
-                  type="button"
-                  onClick={handleGetLocation}
-                  disabled={isLocating}
-                  className="px-3 py-2 bg-field border border-transparent hover:border-line rounded-md text-ink transition-colors flex items-center justify-center"
-                  title="Aktuellen Standort (GPS) speichern"
-                >
-                  <MapPin className="w-4 h-4" />
-                </button>
-              </div>
-              {wine.locationCoords ? (
-                <p className="text-xs text-green-600 flex items-center gap-1 mt-1">
-                  <Check className="w-3 h-3" /> GPS-Koordinaten gespeichert
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${wine.locationCoords.lat},${wine.locationCoords.lng}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-brand underline ml-1"
-                  >
-                    (Karte ansehen)
-                  </a>
-                </p>
-              ) : wine.kaufort ? (
-                <p className="text-xs mt-1">
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(wine.kaufort)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-brand underline flex items-center gap-1"
-                  >
-                    <MapPin className="w-3 h-3" /> Auf Google Maps suchen
-                  </a>
-                </p>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="space-y-1.5">
-            <label className="text-sm font-medium text-muted">Besonderheiten (Bio, Vegan, etc.)</label>
-            <input
-              type="text"
-              value={wine.besonderheiten || ''}
-              onChange={e => setWine({ ...wine, besonderheiten: e.target.value })}
-              className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
-            />
-          </section>
-          </div>
-        </details>
+        {schritt === 3 && (
+          <>
+            <SchrittTitel titel="Wie schmeckt er euch?">Noten könnt ihr auch später noch vergeben.</SchrittTitel>
+            {hinweise}
+            {bewertungen}
+          </>
+        )}
 
         {id && (
-          <div className="pt-8 flex justify-end">
-            <button onClick={deleteWine} className="text-red-600 hover:text-red-700 text-sm font-medium px-4 py-2 hover:bg-red-50 rounded-md transition-colors">
-              Wein löschen
+          <>
+            {hinweise}
+            {name}
+            {bewertungen}
+            {foto}
+            {kernangaben}
+            {weitereAngaben}
+            {kiBild}
+            <button type="button" onClick={deleteWine} className="w-full min-h-12 rounded-lg text-red-700 font-medium flex items-center justify-center gap-2 hover:bg-red-50 transition-colors">
+              <Trash2 className="w-5 h-5" /> Wein löschen
             </button>
-          </div>
+          </>
         )}
+      </div>
+
+      {/* Der nächste Schritt liegt immer unten in Daumennähe */}
+      <div className="fixed bottom-0 inset-x-0 md:left-64 z-30 bg-white border-t border-line px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl mx-auto flex gap-2">
+          {schritt === 1 && (
+            <button type="button" onClick={() => goSchritt(2)} className={hatFoto ? hauptKnopf : cn(nebenKnopf, 'flex-1')}>
+              {hatFoto ? 'Weiter' : 'Ohne Foto weiter'}
+            </button>
+          )}
+          {schritt === 2 && (
+            <>
+              <button type="button" onClick={saveWine} disabled={isSaving} className={nebenKnopf}>Gleich speichern</button>
+              <button type="button" onClick={() => { if (namePruefen()) goSchritt(3); }} className={hauptKnopf}>Weiter</button>
+            </>
+          )}
+          {(schritt === 3 || id) && (
+            <button type="button" onClick={saveWine} disabled={isSaving} className={hauptKnopf}>
+              {isSaving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-6 h-6" />} {id ? 'Speichern' : 'Wein speichern'}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/** Eine Zeile mit „Fotografieren“ und „Galerie“ für eine Etikett-Seite */
-function PhotoRow({ title, hint, thumb, onCamera, onGallery, onRemove }: {
-  title: string;
-  hint?: string;
-  thumb?: string | null;
-  onCamera: () => void;
-  onGallery: () => void;
-  onRemove?: () => void;
-}) {
-  const btn = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-line rounded-md text-sm font-medium text-ink hover:bg-field transition-colors';
+function SchrittTitel({ titel, children }: { titel: string; children: ReactNode }) {
   return (
-    <div className="p-2 bg-field rounded-lg space-y-2">
-      <div className="flex items-center gap-3">
-        {thumb && (
-          <div className="relative shrink-0">
-            <img src={thumb} alt={title} className="w-12 h-12 object-cover rounded" />
-            {onRemove && (
-              <button type="button" onClick={onRemove} aria-label={`${title} entfernen`} className="absolute -top-1.5 -right-1.5 bg-white border border-line rounded-full p-0.5">
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        )}
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">{title}</p>
-          {hint && <p className="text-xs text-muted">{hint}</p>}
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={onCamera} className={btn}>
-          <Camera className="w-4 h-4" /> Fotografieren
+    <div>
+      <h1 className="font-label text-4xl font-semibold leading-none">{titel}</h1>
+      <p className="mt-2 text-muted">{children}</p>
+    </div>
+  );
+}
+
+function Hinweis({ art, onClose, children }: { art: 'laeuft' | 'fertig' | 'fehler'; onClose?: () => void; children: ReactNode }) {
+  const Icon = { laeuft: Loader2, fertig: CheckCircle2, fehler: AlertTriangle }[art];
+  return (
+    <div role="status" className={cn('pl-4 pr-1.5 py-1.5 min-h-14 rounded-lg flex items-center gap-3', art === 'fehler' ? 'bg-amber-100 text-amber-950' : 'bg-brand-soft text-brand-deep')}>
+      <Icon className={cn('w-5 h-5 shrink-0', art === 'laeuft' && 'animate-spin')} />
+      <span className="flex-1 min-w-0 py-1.5">{children}</span>
+      {onClose && (
+        <button type="button" onClick={onClose} aria-label="Hinweis schließen" className="w-11 h-11 shrink-0 flex items-center justify-center rounded-md hover:bg-black/5">
+          <X className="w-5 h-5" />
         </button>
-        <button type="button" onClick={onGallery} className={btn}>
-          <Images className="w-4 h-4" /> Galerie
-        </button>
-      </div>
+      )}
     </div>
   );
 }

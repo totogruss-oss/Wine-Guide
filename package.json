@@ -11,6 +11,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/hanken-grotesk": "^6.0.2",
+    "@fontsource-variable/libre-caslon-condensed": "^6.0.2",
     "@google/genai": "^1.29.0",
     "@supabase/supabase-js": "^2.49.4",
     "@tailwindcss/vite": "^4.1.14",

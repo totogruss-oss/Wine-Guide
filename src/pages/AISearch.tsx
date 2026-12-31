@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { db } from '../db';
-import { Send, Bot, User, AlertCircle, Sparkles } from 'lucide-react';
+import { Send, Bot, User, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { GoogleGenAI } from '@google/genai';
 import { getApiKey, MODELS } from '../lib/ai';
@@ -78,13 +78,12 @@ ${wineContext || 'Die Datenbank ist noch leer.'}`;
   };
 
   return (
-    <div className="max-w-3xl mx-auto h-[calc(100vh-12rem)] md:h-[calc(100vh-8rem)] flex flex-col">
-      <div className="flex items-center gap-2 mb-6">
-        <Sparkles className="w-6 h-6 text-purple-500" />
-        <h1 className="text-2xl font-bold">KI-Sommelier</h1>
+    <div className="max-w-3xl mx-auto h-[calc(100dvh-13rem)] md:h-[calc(100dvh-5rem)] flex flex-col">
+      <div className="mb-4">
+        <h1 className="font-label text-4xl font-semibold leading-none">KI-Sommelier</h1>
       </div>
 
-      <div className="flex-1 bg-white border border-[#e9e9e7] rounded-lg overflow-hidden flex flex-col">
+      <div className="flex-1 bg-white border border-line rounded-lg overflow-hidden flex flex-col">
         {/* Chat Area */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6">
           {messages.map((msg, i) => (
@@ -94,11 +93,11 @@ ${wineContext || 'Die Datenbank ist noch leer.'}`;
               key={i}
               className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
             >
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${msg.role === 'user' ? 'bg-[#37352f] text-white' : 'bg-purple-100 text-purple-600'}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${msg.role === 'user' ? 'bg-brand text-white' : 'bg-brand-soft text-brand'}`}>
                 {msg.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
               </div>
-              <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${msg.role === 'user' ? 'bg-[#f7f7f5] text-[#37352f]' : 'bg-white border border-[#e9e9e7] text-[#37352f] whitespace-pre-wrap'}`}>
-                <div className="markdown-body prose prose-sm max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0">
+              <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${msg.role === 'user' ? 'bg-field text-ink' : 'bg-white border border-line text-ink'}`}>
+                <div className="markdown-body">
                   <ReactMarkdown>{msg.content}</ReactMarkdown>
                 </div>
               </div>
@@ -106,10 +105,10 @@ ${wineContext || 'Die Datenbank ist noch leer.'}`;
           ))}
           {isLoading && (
             <div className="flex gap-3">
-              <div className="w-8 h-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-brand-soft text-brand flex items-center justify-center shrink-0">
                 <Bot className="w-4 h-4" />
               </div>
-              <div className="bg-white border border-[#e9e9e7] rounded-2xl px-4 py-3 flex items-center gap-1">
+              <div className="bg-white border border-line rounded-2xl px-4 py-3 flex items-center gap-1">
                 <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
                 <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
                 <div className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
@@ -120,7 +119,7 @@ ${wineContext || 'Die Datenbank ist noch leer.'}`;
         </div>
 
         {/* Input Area */}
-        <div className="p-4 border-t border-[#e9e9e7] bg-[#f7f7f5]">
+        <div className="p-4 border-t border-line bg-field">
           {error && (
             <div className="mb-3 flex items-center gap-2 text-red-600 text-sm bg-red-50 p-2 rounded-md">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -133,13 +132,14 @@ ${wineContext || 'Die Datenbank ist noch leer.'}`;
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Frag nach einer Weinempfehlung..."
-              className="flex-1 p-3 bg-white border border-[#e9e9e7] focus:border-[#d4d4d2] rounded-full text-sm outline-none shadow-sm"
+              className="flex-1 p-3 bg-white border border-line focus:border-line-strong rounded-full text-sm outline-none shadow-sm"
               disabled={isLoading}
             />
             <button
               type="submit"
+              aria-label="Frage senden"
               disabled={isLoading || !query.trim()}
-              className="w-12 h-12 rounded-full bg-[#37352f] text-white flex items-center justify-center shrink-0 hover:bg-[#2f2d28] transition-colors disabled:opacity-50"
+              className="w-12 h-12 rounded-full bg-brand text-white flex items-center justify-center shrink-0 hover:bg-brand-deep transition-colors disabled:opacity-50"
             >
               <Send className="w-5 h-5 ml-1" />
             </button>

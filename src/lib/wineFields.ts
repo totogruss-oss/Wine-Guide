@@ -114,3 +114,9 @@ export function changeGenauigkeit(value: string | undefined, ziel: DatumGenauigk
   if (ziel === 'monat') return `${jahr}-${monat}`;
   return `${jahr}-${monat}-${String(t.tag ?? 1).padStart(2, '0')}`;
 }
+
+// ---------- Preis ----------
+
+/** "9,90 €" */
+export const formatPreis = (preis: number): string =>
+  preis.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });

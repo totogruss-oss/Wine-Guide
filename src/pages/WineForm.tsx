@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db, type Wine } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -15,6 +15,8 @@ import { fillEmptyFields, scanLabel, SCAN_FELDER } from '../lib/labelScan';
 import { formatKaufdatum } from '../lib/wineFields';
 import { saveWine as persistWine, deleteWine as removeWine } from '../lib/wineRepo';
 import { compressImage } from '../lib/image';
+import { useGoBack } from '../hooks/useGoBack';
+import { useThemeColor } from '../hooks/useThemeColor';
 
 const GESCHMACKSNOTEN = ['Trocken', 'Halbtrocken', 'Feinherb', 'Lieblich', 'Süß'];
 const FARBEN = ['Weiß', 'Rot', 'Rosé', 'Orange'];
@@ -32,6 +34,8 @@ export default function WineFormRoute() {
 
 function WineForm({ id }: { id?: string }) {
   const navigate = useNavigate();
+  useThemeColor('#ffffff');
+  const goBack = useGoBack(id ? `/wein/${id}` : '/');
   const [wine, setWine] = useState<Partial<Wine>>({
     name: '',
     geruch: [],
@@ -56,6 +60,13 @@ function WineForm({ id }: { id?: string }) {
   const scanBackRef = useRef<string | null>(null);
   /** Für welche Seite das nächste Foto gedacht ist */
   const photoSideRef = useRef<'front' | 'back'>('front');
+  const nameRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 1}px`;
+  }, [wine.name]);
   const wineRef = useRef(wine);
   useEffect(() => { wineRef.current = wine; }, [wine]);
   const imagePreviewRef = useRef(imagePreview);
@@ -393,8 +404,10 @@ Mögliche Felder (alle optional):
       return;
     }
 
-    await persistWine(wine);
-    navigate('/');
+    const savedId = await persistWine(wine);
+    // Danach die Weinseite zeigen: beim Bearbeiten liegt sie im Verlauf direkt davor
+    if (id) goBack();
+    else navigate(`/wein/${savedId}`, { replace: true });
   };
 
   const deleteWine = async () => {
@@ -406,25 +419,26 @@ Mögliche Felder (alle optional):
 
   return (
     <div className="max-w-2xl mx-auto pb-12">
-      <div className="flex items-center justify-between mb-6 sticky top-0 bg-white/80 backdrop-blur-md py-4 z-10 border-b border-[#e9e9e7]">
+      <div className="flex items-center justify-between mb-6 sticky top-0 bg-white pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 z-20 border-b border-line">
         <div className="flex items-center gap-2">
-          <button onClick={() => navigate(-1)} className="p-2 hover:bg-[#f7f7f5] rounded-md transition-colors">
+          <button onClick={goBack} aria-label="Zurück" className="w-11 h-11 -ml-2 flex items-center justify-center hover:bg-field rounded-full transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h1 className="text-xl font-bold hidden sm:block">{id ? 'Wein bearbeiten' : 'Neuer Wein'}</h1>
+          <h1 className="font-label text-2xl font-semibold leading-none">{id ? 'Wein bearbeiten' : 'Neuer Wein'}</h1>
         </div>
         <div className="flex items-center gap-2">
           <button 
             onClick={handleVoiceInput} 
             disabled={isProcessingVoice}
-            className={`flex items-center gap-2 px-3 py-2 rounded-md font-medium text-sm transition-colors border ${isListening ? 'bg-red-50 text-red-600 border-red-200 animate-pulse' : 'bg-white text-[#37352f] border-[#e9e9e7] hover:bg-[#f7f7f5]'}`}
+            className={`flex items-center gap-2 px-3 h-11 rounded-full font-medium text-sm transition-colors border ${isListening ? 'bg-red-50 text-red-600 border-red-200 animate-pulse' : 'bg-white text-ink border-line hover:bg-field'}`}
+            aria-label={isListening ? 'Aufnahme stoppen' : 'Diktieren'}
             title={isListening ? "Aufnahme stoppen" : "Wein per Spracheingabe erfassen"}
           >
             {isProcessingVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : (isListening ? <div className="w-3 h-3 bg-red-600 rounded-sm" /> : <Mic className="w-4 h-4" />)}
             <span className="hidden sm:inline">{isListening ? 'Aufnahme stoppen' : isProcessingVoice ? 'Verarbeitet...' : 'Diktieren'}</span>
           </button>
-          <button onClick={saveWine} className="flex items-center gap-2 bg-[#37352f] text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-[#2f2d28] transition-colors">
-            <Save className="w-4 h-4" /> <span className="hidden sm:inline">Speichern</span>
+          <button onClick={saveWine} className="flex items-center gap-2 bg-brand text-white px-4 h-11 rounded-full font-semibold text-sm hover:bg-brand-deep transition-colors">
+            <Save className="w-4 h-4 hidden sm:block" /> Speichern
           </button>
         </div>
       </div>
@@ -442,18 +456,21 @@ Mögliche Felder (alle optional):
         {/* Basic Info */}
         <section className="space-y-4">
           <div>
-            <input
-              type="text"
+            {/* Mehrzeilig, damit auch lange Namen ganz zu lesen sind */}
+            <textarea
+              ref={nameRef}
+              rows={1}
+              aria-label="Name des Weins"
               placeholder="Name des Weins *"
               value={wine.name || ''}
-              onChange={e => setWine({ ...wine, name: e.target.value })}
-              className="w-full text-3xl font-bold bg-transparent border-none placeholder:text-[#d4d4d2] focus:ring-0 p-0 outline-none"
+              onChange={e => setWine({ ...wine, name: e.target.value.replace(/\n/g, ' ') })}
+              className="block w-full font-label text-4xl leading-[1.1] font-semibold bg-transparent border-b border-line-strong focus:border-brand pb-2 outline-none resize-none overflow-hidden"
             />
           </div>
 
           {/* Image Upload */}
           <div 
-            className="relative h-64 w-full bg-[#f7f7f5] rounded-lg border-2 border-dashed border-[#e9e9e7] flex flex-col items-center justify-center hover:bg-[#efefed] transition-colors overflow-hidden"
+            className="relative h-64 w-full bg-field rounded-lg border-2 border-dashed border-line flex flex-col items-center justify-center hover:bg-field-strong transition-colors overflow-hidden"
           >
             {imagePreview ? (
               <>
@@ -462,7 +479,7 @@ Mögliche Felder (alle optional):
                   <button 
                     onClick={generateAIImage}
                     disabled={isGeneratingImage}
-                    className="flex items-center gap-2 px-4 py-2 bg-purple-600/80 hover:bg-purple-600 rounded-md transition-colors text-sm font-medium disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 bg-brand hover:bg-brand-deep rounded-md transition-colors text-sm font-medium disabled:opacity-50"
                   >
                     {isGeneratingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                     Neues KI-Bild
@@ -470,25 +487,25 @@ Mögliche Felder (alle optional):
                 </div>
               </>
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-[#787774] p-4 gap-4">
+              <div className="w-full h-full flex flex-col items-center justify-center text-muted p-4 gap-4">
                 <button
                   onClick={(e) => { e.stopPropagation(); pickPhoto('front', 'camera'); }}
-                  className="flex flex-col items-center gap-2 hover:text-[#37352f] transition-colors"
+                  className="flex flex-col items-center gap-2 hover:text-ink transition-colors"
                 >
                   <ImageIcon className="w-8 h-8" />
                   <span className="text-sm font-medium">Etikett fotografieren</span>
                 </button>
                 
                 <div className="flex items-center gap-2 w-full max-w-[200px]">
-                  <div className="h-px bg-[#d4d4d2] flex-1" />
-                  <span className="text-xs text-[#a0a09f] uppercase tracking-wider font-semibold">Oder</span>
-                  <div className="h-px bg-[#d4d4d2] flex-1" />
+                  <div className="h-px bg-line-strong flex-1" />
+                  <span className="text-xs text-muted uppercase tracking-wider font-semibold">Oder</span>
+                  <div className="h-px bg-line-strong flex-1" />
                 </div>
 
                 <button 
                   onClick={generateAIImage}
                   disabled={isGeneratingImage}
-                  className="flex items-center gap-2 px-4 py-2 bg-purple-100 text-purple-700 hover:bg-purple-200 rounded-full text-sm font-medium transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 bg-brand-soft text-brand hover:bg-line rounded-full text-sm font-medium transition-colors disabled:opacity-50"
                 >
                   {isGeneratingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                   {isGeneratingImage ? 'Wird generiert...' : 'Etikett mit KI generieren'}
@@ -521,7 +538,7 @@ Mögliche Felder (alle optional):
           {/* Etikett-Scan */}
           {scan.state !== 'idle' && (
             <div
-              className={`p-3 rounded-md text-sm flex items-start justify-between gap-2 border ${scan.state === 'error' ? 'bg-amber-50 border-amber-200 text-amber-800' : scan.state === 'scanning' ? 'bg-purple-50 border-purple-200 text-purple-800' : 'bg-green-50 border-green-200 text-green-800'}`}
+              className={`p-3 rounded-md text-sm flex items-start justify-between gap-2 border ${scan.state === 'error' ? 'bg-amber-50 border-amber-200 text-amber-800' : scan.state === 'scanning' ? 'bg-brand-soft border-line-strong text-brand' : 'bg-green-50 border-green-200 text-green-800'}`}
               role="status"
             >
               <span className="flex items-start gap-2">
@@ -539,7 +556,7 @@ Mögliche Felder (alle optional):
             <button
               type="button"
               onClick={() => void runScan()}
-              className="flex items-center gap-2 px-3 py-1.5 bg-white border border-[#e9e9e7] rounded-md text-sm font-medium text-[#37352f] hover:bg-[#f7f7f5] transition-colors"
+              className="flex items-center gap-2 px-3 py-1.5 bg-white border border-line rounded-md text-sm font-medium text-ink hover:bg-field transition-colors"
             >
               <ScanText className="w-4 h-4" /> Etikett auslesen
             </button>
@@ -548,16 +565,17 @@ Mögliche Felder (alle optional):
 
         {/* Ratings */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-4 bg-[#f7f7f5] p-4 rounded-lg">
+          <div className="space-y-4 bg-field p-4 rounded-lg">
             <h3 className="font-semibold">Bewertung Kirsten</h3>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Note (1-10)</label>
+              <label className="text-sm font-medium text-muted">Note (1-10)</label>
               <div className="flex gap-1">
                 {[1,2,3,4,5,6,7,8,9,10].map(n => (
                   <button
                     key={n}
+                    aria-label={`Kirsten: Note ${n}`}
                     onClick={() => setWine({ ...wine, noteKirsten: n })}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteKirsten || 0) >= n ? 'bg-yellow-400 text-yellow-900' : 'bg-white text-[#787774] hover:bg-yellow-100'}`}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteKirsten || 0) >= n ? 'bg-brand text-white' : 'bg-white text-muted hover:bg-brand-soft'}`}
                   >
                     {n}
                   </button>
@@ -565,26 +583,27 @@ Mögliche Felder (alle optional):
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Kommentar</label>
+              <label className="text-sm font-medium text-muted">Kommentar</label>
               <textarea
                 value={wine.kommentarKirsten || ''}
                 onChange={e => setWine({ ...wine, kommentarKirsten: e.target.value })}
                 rows={3}
-                className="w-full p-2 bg-white border border-transparent focus:border-[#e9e9e7] rounded-md text-sm outline-none resize-none"
+                className="w-full p-2 bg-white border border-transparent focus:border-line rounded-md text-sm outline-none resize-none"
               />
             </div>
           </div>
 
-          <div className="space-y-4 bg-[#f7f7f5] p-4 rounded-lg">
+          <div className="space-y-4 bg-field p-4 rounded-lg">
             <h3 className="font-semibold">Bewertung Torsten</h3>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Note (1-10)</label>
+              <label className="text-sm font-medium text-muted">Note (1-10)</label>
               <div className="flex gap-1">
                 {[1,2,3,4,5,6,7,8,9,10].map(n => (
                   <button
                     key={n}
+                    aria-label={`Torsten: Note ${n}`}
                     onClick={() => setWine({ ...wine, noteTorsten: n })}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteTorsten || 0) >= n ? 'bg-yellow-400 text-yellow-900' : 'bg-white text-[#787774] hover:bg-yellow-100'}`}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors ${(wine.noteTorsten || 0) >= n ? 'bg-brand text-white' : 'bg-white text-muted hover:bg-brand-soft'}`}
                   >
                     {n}
                   </button>
@@ -592,12 +611,12 @@ Mögliche Felder (alle optional):
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Kommentar</label>
+              <label className="text-sm font-medium text-muted">Kommentar</label>
               <textarea
                 value={wine.kommentarTorsten || ''}
                 onChange={e => setWine({ ...wine, kommentarTorsten: e.target.value })}
                 rows={3}
-                className="w-full p-2 bg-white border border-transparent focus:border-[#e9e9e7] rounded-md text-sm outline-none resize-none"
+                className="w-full p-2 bg-white border border-transparent focus:border-line rounded-md text-sm outline-none resize-none"
               />
             </div>
           </div>
@@ -607,24 +626,24 @@ Mögliche Felder (alle optional):
         <details
           open={detailsOpen}
           onToggle={e => setDetailsOpen((e.currentTarget as HTMLDetailsElement).open)}
-          className="group border-t border-[#e9e9e7] pt-4"
+          className="group border-t border-line pt-4"
         >
           <summary className="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
             <span className="min-w-0">
               <span className="block font-semibold">Details</span>
-              <span className="block text-xs text-[#787774] truncate">{detailsSummary || 'Farbe, Rebsorte, Herkunft, Geruch & Geschmack …'}</span>
+              <span className="block text-xs text-muted truncate">{detailsSummary || 'Farbe, Rebsorte, Herkunft, Geruch & Geschmack …'}</span>
             </span>
-            <ChevronDown className="w-5 h-5 shrink-0 text-[#787774] transition-transform group-open:rotate-180" />
+            <ChevronDown className="w-5 h-5 shrink-0 text-muted transition-transform group-open:rotate-180" />
           </summary>
           <div className="space-y-8 pt-6">
           {/* Characteristics */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Farbe</label>
+              <label className="text-sm font-medium text-muted">Farbe</label>
               <select
                 value={wine.farbe || ''}
                 onChange={e => setWine({ ...wine, farbe: e.target.value })}
-                className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
               >
                 <option value="">Auswählen...</option>
                 {FARBEN.map(f => <option key={f} value={f}>{f}</option>)}
@@ -632,11 +651,11 @@ Mögliche Felder (alle optional):
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Geschmacksnote</label>
+              <label className="text-sm font-medium text-muted">Geschmacksnote</label>
               <select
                 value={wine.geschmacksnote || ''}
                 onChange={e => setWine({ ...wine, geschmacksnote: e.target.value })}
-                className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
               >
                 <option value="">Auswählen...</option>
                 {GESCHMACKSNOTEN.map(g => <option key={g} value={g}>{g}</option>)}
@@ -647,7 +666,7 @@ Mögliche Felder (alle optional):
           {/* Tags */}
           <section className="space-y-6">
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#787774]">Geruch</label>
+              <label className="text-sm font-medium text-muted">Geruch</label>
               <div className="flex flex-wrap gap-2">
                 {PREDEFINED_GERUCH.map(tag => {
                   const isActive = wine.geruch?.includes(tag.term);
@@ -656,7 +675,7 @@ Mögliche Felder (alle optional):
                       <button
                         type="button"
                         onClick={() => toggleTag('geruch', tag.term)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-[#37352f] text-white border-[#37352f]' : 'bg-white text-[#787774] border-[#e9e9e7] hover:bg-[#f7f7f5]'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-brand text-white border-brand' : 'bg-white text-muted border-line hover:bg-field'}`}
                       >
                         {tag.term}
                       </button>
@@ -668,7 +687,7 @@ Mögliche Felder (alle optional):
                     key={tag}
                     type="button"
                     onClick={() => toggleTag('geruch', tag)}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-brand-soft text-brand border-line-strong hover:bg-line"
                     title="Eigenen Begriff entfernen"
                   >
                     {tag}
@@ -682,7 +701,7 @@ Mögliche Felder (alle optional):
                   value={customGeruch}
                   onChange={e => setCustomGeruch(e.target.value)}
                   placeholder="Eigener Begriff..."
-                  className="flex-1 rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#37352f]/20"
+                  className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand/20"
                   onKeyDown={e => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -705,7 +724,7 @@ Mögliche Felder (alle optional):
                       setCustomGeruch('');
                     }
                   }}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-[#f7f7f5] border border-[#e9e9e7] rounded-md text-sm font-medium hover:bg-[#e9e9e7] text-[#37352f] transition-colors"
+                  className="flex items-center gap-1 px-3 py-1.5 bg-field border border-line rounded-md text-sm font-medium hover:bg-line text-ink transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Hinzufügen
@@ -714,7 +733,7 @@ Mögliche Felder (alle optional):
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#787774]">Geschmack</label>
+              <label className="text-sm font-medium text-muted">Geschmack</label>
               <div className="flex flex-wrap gap-2">
                 {PREDEFINED_GESCHMACK.map(tag => {
                   const isActive = wine.geschmack?.includes(tag.term);
@@ -723,7 +742,7 @@ Mögliche Felder (alle optional):
                       <button
                         type="button"
                         onClick={() => toggleTag('geschmack', tag.term)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-[#37352f] text-white border-[#37352f]' : 'bg-white text-[#787774] border-[#e9e9e7] hover:bg-[#f7f7f5]'}`}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${isActive ? 'bg-brand text-white border-brand' : 'bg-white text-muted border-line hover:bg-field'}`}
                       >
                         {tag.term}
                       </button>
@@ -735,7 +754,7 @@ Mögliche Felder (alle optional):
                     key={tag}
                     type="button"
                     onClick={() => toggleTag('geschmack', tag)}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors border bg-brand-soft text-brand border-line-strong hover:bg-line"
                     title="Eigenen Begriff entfernen"
                   >
                     {tag}
@@ -749,7 +768,7 @@ Mögliche Felder (alle optional):
                   value={customGeschmack}
                   onChange={e => setCustomGeschmack(e.target.value)}
                   placeholder="Eigener Begriff..."
-                  className="flex-1 rounded-md border border-[#e9e9e7] px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#37352f]/20"
+                  className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand/20"
                   onKeyDown={e => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -772,7 +791,7 @@ Mögliche Felder (alle optional):
                       setCustomGeschmack('');
                     }
                   }}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-[#f7f7f5] border border-[#e9e9e7] rounded-md text-sm font-medium hover:bg-[#e9e9e7] text-[#37352f] transition-colors"
+                  className="flex items-center gap-1 px-3 py-1.5 bg-field border border-line rounded-md text-sm font-medium hover:bg-line text-ink transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Hinzufügen
@@ -812,23 +831,23 @@ Mögliche Felder (alle optional):
             />
 
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Jahrgang</label>
+              <label className="text-sm font-medium text-muted">Jahrgang</label>
               <input
                 type="number"
                 value={wine.jahrgang || ''}
                 onChange={e => setWine({ ...wine, jahrgang: parseInt(e.target.value) || undefined })}
-                className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Preis (€)</label>
+              <label className="text-sm font-medium text-muted">Preis (€)</label>
               <input
                 type="number"
                 step="0.01"
                 value={wine.preis || ''}
                 onChange={e => setWine({ ...wine, preis: parseFloat(e.target.value) || undefined })}
-                className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+                className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
               />
             </div>
 
@@ -838,20 +857,20 @@ Mögliche Felder (alle optional):
             />
 
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-[#787774]">Kauf- / Genussort</label>
+              <label className="text-sm font-medium text-muted">Kauf- / Genussort</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={wine.kaufort || ''}
                   onChange={e => setWine({ ...wine, kaufort: e.target.value })}
-                  className="flex-1 p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+                  className="flex-1 p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
                   placeholder="Geschäft, Restaurant, Ort..."
                 />
                 <button
                   type="button"
                   onClick={handleGetLocation}
                   disabled={isLocating}
-                  className="px-3 py-2 bg-[#f7f7f5] border border-transparent hover:border-[#e9e9e7] rounded-md text-[#37352f] transition-colors flex items-center justify-center"
+                  className="px-3 py-2 bg-field border border-transparent hover:border-line rounded-md text-ink transition-colors flex items-center justify-center"
                   title="Aktuellen Standort (GPS) speichern"
                 >
                   <MapPin className="w-4 h-4" />
@@ -864,7 +883,7 @@ Mögliche Felder (alle optional):
                     href={`https://www.google.com/maps/search/?api=1&query=${wine.locationCoords.lat},${wine.locationCoords.lng}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-500 hover:underline ml-1"
+                    className="text-brand underline ml-1"
                   >
                     (Karte ansehen)
                   </a>
@@ -875,7 +894,7 @@ Mögliche Felder (alle optional):
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(wine.kaufort)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-500 hover:underline flex items-center gap-1"
+                    className="text-brand underline flex items-center gap-1"
                   >
                     <MapPin className="w-3 h-3" /> Auf Google Maps suchen
                   </a>
@@ -885,12 +904,12 @@ Mögliche Felder (alle optional):
           </section>
 
           <section className="space-y-1.5">
-            <label className="text-sm font-medium text-[#787774]">Besonderheiten (Bio, Vegan, etc.)</label>
+            <label className="text-sm font-medium text-muted">Besonderheiten (Bio, Vegan, etc.)</label>
             <input
               type="text"
               value={wine.besonderheiten || ''}
               onChange={e => setWine({ ...wine, besonderheiten: e.target.value })}
-              className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+              className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
             />
           </section>
           </div>
@@ -917,15 +936,15 @@ function PhotoRow({ title, hint, thumb, onCamera, onGallery, onRemove }: {
   onGallery: () => void;
   onRemove?: () => void;
 }) {
-  const btn = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-[#e9e9e7] rounded-md text-sm font-medium text-[#37352f] hover:bg-[#f7f7f5] transition-colors';
+  const btn = 'flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-line rounded-md text-sm font-medium text-ink hover:bg-field transition-colors';
   return (
-    <div className="p-2 bg-[#f7f7f5] rounded-lg space-y-2">
+    <div className="p-2 bg-field rounded-lg space-y-2">
       <div className="flex items-center gap-3">
         {thumb && (
           <div className="relative shrink-0">
             <img src={thumb} alt={title} className="w-12 h-12 object-cover rounded" />
             {onRemove && (
-              <button type="button" onClick={onRemove} aria-label={`${title} entfernen`} className="absolute -top-1.5 -right-1.5 bg-white border border-[#e9e9e7] rounded-full p-0.5">
+              <button type="button" onClick={onRemove} aria-label={`${title} entfernen`} className="absolute -top-1.5 -right-1.5 bg-white border border-line rounded-full p-0.5">
                 <X className="w-3 h-3" />
               </button>
             )}
@@ -933,7 +952,7 @@ function PhotoRow({ title, hint, thumb, onCamera, onGallery, onRemove }: {
         )}
         <div className="min-w-0">
           <p className="text-sm font-semibold">{title}</p>
-          {hint && <p className="text-xs text-[#787774]">{hint}</p>}
+          {hint && <p className="text-xs text-muted">{hint}</p>}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">

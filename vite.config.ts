@@ -24,7 +24,7 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'portrait',
         background_color: '#ffffff',
-        theme_color: '#7f1d1d',
+        theme_color: '#1b4236',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -43,17 +43,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        runtimeCaching: [
-          {
-            // Titelbild auch offline anzeigen
-            urlPattern: ({ url }) => url.hostname === 'images.unsplash.com',
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'cover-images',
-              expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 90 },
-            },
-          },
-        ],
       },
     }),
   ],

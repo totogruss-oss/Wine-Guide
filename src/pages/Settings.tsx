@@ -3,7 +3,7 @@ import { db } from '../db';
 import { Download, Upload, Key, Database, Info } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import { getApiKey, setApiKey as storeApiKey } from '../lib/ai';
 import { importWines } from '../lib/wineRepo';
 import { CloudSyncSection } from '../components/CloudSyncSection';
@@ -70,7 +70,7 @@ export default function Settings() {
     const wines = await db.wines.toArray();
     const doc = new jsPDF('landscape');
     
-    doc.text("Wine Guide Export", 14, 15);
+    doc.text("Wein-Guide von Kirsten & Torsten", 14, 15);
     
     const tableColumn = ["Name", "Farbe", "Land", "Rebsorte", "Jahrgang", "Preis", "Note K", "Note T"];
     const tableRows = wines.map(wine => [
@@ -84,14 +84,13 @@ export default function Settings() {
       wine.noteTorsten?.toString() || ''
     ]);
 
-    // @ts-ignore - jspdf-autotable adds autoTable to jsPDF instance
-    doc.autoTable({
+    autoTable(doc, {
       head: [tableColumn],
       body: tableRows,
       startY: 20,
       theme: 'grid',
       styles: { fontSize: 8 },
-      headStyles: { fillColor: [55, 53, 47] }
+      headStyles: { fillColor: [27, 66, 54] }
     });
 
     doc.save("wine-guide-export.pdf");
@@ -121,20 +120,20 @@ export default function Settings() {
   return (
     <div className="max-w-2xl mx-auto space-y-8">
       <div>
-        <h1 className="text-2xl font-bold mb-2">Einstellungen</h1>
-        <p className="text-[#787774] text-sm">Verwalte deine API-Schlüssel und Daten.</p>
+        <h1 className="font-label text-4xl font-semibold leading-none mb-2">Einstellungen</h1>
+        <p className="text-muted text-sm">Verwalte deine API-Schlüssel und Daten.</p>
       </div>
 
       <CloudSyncSection />
 
-      <section className="bg-white border border-[#e9e9e7] rounded-lg p-6 space-y-4">
+      <section className="bg-white border border-line rounded-lg p-6 space-y-4">
         <div className="flex items-center gap-2 mb-4">
-          <Key className="w-5 h-5 text-[#787774]" />
+          <Key className="w-5 h-5 text-muted" />
           <h2 className="text-lg font-semibold">KI-Assistent API-Key</h2>
         </div>
-        <p className="text-sm text-[#787774]">
+        <p className="text-sm text-muted">
           Hinterlege deinen Gemini-API-Key, um die KI-Funktionen (Diktieren, Keller-Analyse, KI-Sommelier, KI-Bild) zu nutzen. Den Key bekommst du kostenlos unter{' '}
-          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">aistudio.google.com/apikey</a>.
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-brand underline">aistudio.google.com/apikey</a>.
           Er wird nur auf diesem Gerät gespeichert und muss auf jedem Handy einmal eingetragen werden.
         </p>
         <div className="flex gap-2">
@@ -143,52 +142,62 @@ export default function Settings() {
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder="API-Key eingeben..."
-            className="flex-1 p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+            className="flex-1 p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
           />
           <button
             onClick={saveApiKey}
-            className="bg-[#37352f] text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-[#2f2d28] transition-colors whitespace-nowrap"
+            className="bg-brand text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-brand-deep transition-colors whitespace-nowrap"
           >
             {isSaved ? 'Gespeichert!' : 'Speichern'}
           </button>
         </div>
       </section>
 
-      <section className="bg-white border border-[#e9e9e7] rounded-lg p-6 space-y-4">
+      <section className="bg-white border border-line rounded-lg p-6 space-y-4">
         <div className="flex items-center gap-2 mb-4">
-          <Database className="w-5 h-5 text-[#787774]" />
+          <Database className="w-5 h-5 text-muted" />
           <h2 className="text-lg font-semibold">Datenverwaltung</h2>
         </div>
-        <p className="text-sm text-[#787774]">
+        <p className="text-sm text-muted">
           Sichere deine Weine als JSON, Excel oder PDF-Datei, oder stelle ein Backup (aus einer JSON-Datei) wieder her. Bilder werden nur im JSON-Export mitgesichert.
         </p>
         <div className="flex flex-wrap gap-4 pt-2">
           <button
             onClick={exportDataJSON}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
+            className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors"
           >
             <Download className="w-4 h-4" /> Exportieren (JSON)
           </button>
           
           <button
             onClick={exportDataExcel}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
+            className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors"
           >
             <Download className="w-4 h-4" /> Exportieren (Excel)
           </button>
 
           <button
             onClick={exportDataPDF}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
+            className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors"
           >
             <Download className="w-4 h-4" /> Exportieren (PDF)
           </button>
           
-          <label className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors cursor-pointer">
+          <label className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors cursor-pointer">
             <Upload className="w-4 h-4" /> Importieren (JSON)
             <input type="file" accept=".json" className="hidden" onChange={importData} />
           </label>
         </div>
+      </section>
+
+      <section className="text-sm text-muted space-y-2">
+        <h2 className="font-semibold text-ink">Rechtlicher Hinweis</h2>
+        <p>
+          Dieses Tool und die darin gesammelten Daten (inklusive Bilder und Bewertungen) sind ausschließlich für die private, nicht-kommerzielle Nutzung durch den Betreiber und dessen Freunde bestimmt.
+        </p>
+        <p>
+          Eine kommerzielle Weiterverwendung der Datenbank oder der Inhalte ist ausgeschlossen.
+        </p>
       </section>
     </div>
   );

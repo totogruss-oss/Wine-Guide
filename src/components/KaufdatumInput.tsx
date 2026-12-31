@@ -13,7 +13,7 @@ interface KaufdatumInputProps {
   onChange: (value: string | undefined) => void;
 }
 
-const FELD = 'w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none';
+const FELD = 'w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none';
 
 const GENAUIGKEITEN: { key: DatumGenauigkeit; label: string }[] = [
   { key: 'tag', label: 'Tag' },
@@ -49,14 +49,14 @@ export function KaufdatumInput({ label = 'Kaufdatum', value, onChange }: Kaufdat
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-sm font-medium text-[#787774]">{label}</label>
-        <div className="flex bg-[#f7f7f5] rounded-md p-0.5" role="group" aria-label="Genauigkeit des Kaufdatums">
+        <label className="text-sm font-medium text-muted">{label}</label>
+        <div className="flex bg-field rounded-md p-0.5" role="group" aria-label="Genauigkeit des Kaufdatums">
           {GENAUIGKEITEN.map(g => (
             <button
               key={g.key}
               type="button"
               onClick={() => onChange(value ? changeGenauigkeit(value, g.key) : g.key === 'tag' ? undefined : changeGenauigkeit(undefined, g.key))}
-              className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${genauigkeit === g.key ? 'bg-white text-[#37352f] shadow-sm' : 'text-[#787774] hover:text-[#37352f]'}`}
+              className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${genauigkeit === g.key ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
               aria-pressed={genauigkeit === g.key}
             >
               {g.label}

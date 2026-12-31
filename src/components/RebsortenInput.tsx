@@ -47,26 +47,26 @@ export function RebsortenInput({ label, options, value, onChange }: RebsortenInp
   return (
     <div className="relative space-y-1.5" ref={wrapperRef}>
       {label && (
-        <label className="text-sm font-medium text-[#787774]">
+        <label className="text-sm font-medium text-muted">
           {label}
-          {value.length > 1 && <span className="ml-2 text-xs font-normal text-[#a0a09f]">Cuvée aus {value.length} Sorten</span>}
+          {value.length > 1 && <span className="ml-2 text-xs font-normal text-muted">Cuvée aus {value.length} Sorten</span>}
         </label>
       )}
       <div
-        className="w-full min-h-[38px] p-1.5 bg-[#f7f7f5] border border-transparent focus-within:border-[#e9e9e7] focus-within:bg-white rounded-md flex flex-wrap items-center gap-1.5 cursor-text"
+        className="w-full min-h-[38px] p-1.5 bg-field border border-transparent focus-within:border-line focus-within:bg-white rounded-md flex flex-wrap items-center gap-1.5 cursor-text"
         onClick={() => inputRef.current?.focus()}
       >
         {value.map(sorte => (
           <span
             key={sorte}
-            className="flex items-center gap-1 pl-2 pr-1 py-0.5 bg-white border border-[#e9e9e7] rounded-full text-xs font-medium text-[#37352f]"
+            className="flex items-center gap-1 pl-2 pr-1 py-0.5 bg-white border border-line rounded-full text-xs font-medium text-ink"
           >
             <RebsorteIcon rebsorte={sorte} className="w-3 h-3" />
             {sorte}
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); remove(sorte); }}
-              className="p-0.5 rounded-full hover:bg-[#f7f7f5] text-[#787774]"
+              className="p-0.5 rounded-full hover:bg-field text-muted"
               aria-label={`${sorte} entfernen`}
             >
               <X className="w-3 h-3" />
@@ -101,11 +101,11 @@ export function RebsortenInput({ label, options, value, onChange }: RebsortenInp
       </div>
 
       {isOpen && suggestions.length > 0 && (
-        <ul className="absolute z-10 w-full mt-1 max-h-60 overflow-auto bg-white border border-[#e9e9e7] rounded-md shadow-lg">
+        <ul className="absolute z-10 w-full mt-1 max-h-60 overflow-auto bg-white border border-line rounded-md shadow-lg">
           {suggestions.map(option => (
             <li
               key={option}
-              className="px-3 py-2 text-sm cursor-pointer hover:bg-[#f7f7f5] flex items-center gap-2"
+              className="px-3 py-2 text-sm cursor-pointer hover:bg-field flex items-center gap-2"
               // mousedown statt click: sonst verliert das Eingabefeld vorher den Fokus
               // und würde den angefangenen Text schon als eigene Sorte übernehmen.
               onMouseDown={e => {

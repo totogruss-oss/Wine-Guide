@@ -62,21 +62,21 @@ export function CloudSyncSection() {
   };
 
   return (
-    <section className="bg-white border border-[#e9e9e7] rounded-lg p-6 space-y-4">
+    <section className="bg-white border border-line rounded-lg p-6 space-y-4">
       <div className="flex items-center gap-2 mb-4">
-        <Cloud className="w-5 h-5 text-[#787774]" />
+        <Cloud className="w-5 h-5 text-muted" />
         <h2 className="text-lg font-semibold">Gemeinsame Datenbank</h2>
       </div>
 
       {!isSupabaseConfigured && (
-        <p className="text-sm text-[#787774]">
+        <p className="text-sm text-muted">
           Noch nicht eingerichtet. Eure Weine werden bisher nur auf diesem Gerät gespeichert. Bitte regelmäßig unten als JSON sichern.
         </p>
       )}
 
       {isSupabaseConfigured && !userEmail && (
         <form onSubmit={signIn} method="post" action="#" name="login" className="space-y-3">
-          <p className="text-sm text-[#787774]">
+          <p className="text-sm text-muted">
             Melde dich an, damit eure Weine sicher online gespeichert und auf beiden Handys abgeglichen werden.
           </p>
           <input
@@ -88,7 +88,7 @@ export function CloudSyncSection() {
             value={email}
             onChange={e => setEmail(e.target.value)}
             placeholder="E-Mail"
-            className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+            className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
           />
           <input
             type="password"
@@ -99,13 +99,13 @@ export function CloudSyncSection() {
             value={password}
             onChange={e => setPassword(e.target.value)}
             placeholder="Passwort"
-            className="w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
+            className="w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none"
           />
           {loginError && <p className="text-sm text-red-600">{loginError}</p>}
           <button
             type="submit"
             disabled={busy}
-            className="flex items-center gap-2 bg-[#37352f] text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-[#2f2d28] transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 bg-brand text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-brand-deep transition-colors disabled:opacity-50"
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Anmelden
           </button>
@@ -118,12 +118,12 @@ export function CloudSyncSection() {
             Angemeldet als <span className="font-medium">{userEmail}</span>
           </p>
 
-          <div className="flex items-start gap-2 p-3 rounded-md bg-[#f7f7f5]">
+          <div className="flex items-start gap-2 p-3 rounded-md bg-field">
             {status.state === 'ok' && status.pending === 0 && <CheckCircle2 className="w-4 h-4 text-green-600 mt-0.5 shrink-0" />}
-            {status.state === 'syncing' && <Loader2 className="w-4 h-4 text-blue-600 animate-spin mt-0.5 shrink-0" />}
-            {status.state === 'offline' && <CloudOff className="w-4 h-4 text-[#787774] mt-0.5 shrink-0" />}
+            {status.state === 'syncing' && <Loader2 className="w-4 h-4 text-brand animate-spin mt-0.5 shrink-0" />}
+            {status.state === 'offline' && <CloudOff className="w-4 h-4 text-muted mt-0.5 shrink-0" />}
             {status.state === 'error' && <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />}
-            {status.state === 'ok' && status.pending > 0 && <Cloud className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />}
+            {status.state === 'ok' && status.pending > 0 && <Cloud className="w-4 h-4 text-brand mt-0.5 shrink-0" />}
             <div>
               <p>
                 {status.state === 'ok' && status.pending === 0 && 'Alle Weine sind online gesichert.'}
@@ -134,7 +134,7 @@ export function CloudSyncSection() {
                 {status.state === 'error' && `Abgleich fehlgeschlagen: ${status.error}`}
                 {status.state === 'signedOut' && 'Nicht angemeldet.'}
               </p>
-              <p className="text-xs text-[#787774] mt-1">Letzter Abgleich: {formatTime(status.lastSyncAt)}</p>
+              <p className="text-xs text-muted mt-1">Letzter Abgleich: {formatTime(status.lastSyncAt)}</p>
             </div>
           </div>
 
@@ -142,13 +142,13 @@ export function CloudSyncSection() {
             <button
               onClick={() => void syncNow()}
               disabled={status.state === 'syncing'}
-              className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors disabled:opacity-50"
             >
               <RefreshCw className="w-4 h-4" /> Jetzt abgleichen
             </button>
             <button
               onClick={signOut}
-              className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
+              className="flex items-center gap-2 bg-field text-ink border border-line px-4 py-2 rounded-md font-medium text-sm hover:bg-field-strong transition-colors"
             >
               <LogOut className="w-4 h-4" /> Abmelden
             </button>

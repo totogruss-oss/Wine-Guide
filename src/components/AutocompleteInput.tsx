@@ -38,7 +38,7 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
 
   return (
     <div className="relative space-y-1.5" ref={wrapperRef}>
-      {label && <label className="text-sm font-medium text-[#787774]">{label}</label>}
+      {label && <label className="text-sm font-medium text-muted">{label}</label>}
       <input
         {...props}
         value={value || ''}
@@ -47,12 +47,12 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
           setIsOpen(true);
         }}
         onFocus={() => setIsOpen(true)}
-        className={`w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none ${props.className || ''}`}
+        className={`w-full p-2 bg-field border border-transparent focus:border-line focus:bg-white rounded-md text-sm outline-none ${props.className || ''}`}
         autoComplete="off"
       />
       
       {isOpen && filteredOptions.length > 0 && (
-        <ul className="absolute z-10 w-full mt-1 max-h-60 overflow-auto bg-white border border-[#e9e9e7] rounded-md shadow-lg">
+        <ul className="absolute z-10 w-full mt-1 max-h-60 overflow-auto bg-white border border-line rounded-md shadow-lg">
           {filteredOptions.map((option, index) => {
             const isString = typeof option === 'string';
             const optionValue = isString ? option : option.value;
@@ -62,7 +62,7 @@ export function AutocompleteInput({ options, onValueChange, label, value, ...pro
             return (
               <li
                 key={index}
-                className="px-3 py-2 text-sm cursor-pointer hover:bg-[#f7f7f5] flex items-center gap-2"
+                className="px-3 py-2 text-sm cursor-pointer hover:bg-field flex items-center gap-2"
                 onClick={() => {
                   onValueChange(optionValue);
                   setIsOpen(false);

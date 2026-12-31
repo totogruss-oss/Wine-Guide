@@ -1,4 +1,4 @@
-import React from 'react';
+import { BESCHRIFTUNG, FELD } from './FormFields';
 import {
   type DatumGenauigkeit,
   MONATSNAMEN,
@@ -12,8 +12,6 @@ interface KaufdatumInputProps {
   value?: string;
   onChange: (value: string | undefined) => void;
 }
-
-const FELD = 'w-full p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none';
 
 const GENAUIGKEITEN: { key: DatumGenauigkeit; label: string }[] = [
   { key: 'tag', label: 'Tag' },
@@ -49,14 +47,14 @@ export function KaufdatumInput({ label = 'Kaufdatum', value, onChange }: Kaufdat
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-sm font-medium text-[#787774]">{label}</label>
-        <div className="flex bg-[#f7f7f5] rounded-md p-0.5" role="group" aria-label="Genauigkeit des Kaufdatums">
+        <span className={BESCHRIFTUNG}>{label}</span>
+        <div className="flex bg-field rounded-md p-0.5" role="group" aria-label="Genauigkeit des Kaufdatums">
           {GENAUIGKEITEN.map(g => (
             <button
               key={g.key}
               type="button"
               onClick={() => onChange(value ? changeGenauigkeit(value, g.key) : g.key === 'tag' ? undefined : changeGenauigkeit(undefined, g.key))}
-              className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${genauigkeit === g.key ? 'bg-white text-[#37352f] shadow-sm' : 'text-[#787774] hover:text-[#37352f]'}`}
+              className={`h-9 px-3 rounded text-sm font-medium transition-colors ${genauigkeit === g.key ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
               aria-pressed={genauigkeit === g.key}
             >
               {g.label}
@@ -68,6 +66,7 @@ export function KaufdatumInput({ label = 'Kaufdatum', value, onChange }: Kaufdat
       {genauigkeit === 'tag' && (
         <input
           type="date"
+          aria-label={label}
           value={value || ''}
           onChange={e => onChange(e.target.value || undefined)}
           className={FELD}

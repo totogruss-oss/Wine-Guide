@@ -12,7 +12,7 @@ const FALLBACK_ICONS = [
 
 const FALLBACK_COLORS = [
   'text-red-500', 'text-blue-500', 'text-green-500', 'text-yellow-500', 
-  'text-purple-500', 'text-pink-500', 'text-indigo-500', 'text-teal-500', 
+  'text-brand', 'text-pink-500', 'text-indigo-500', 'text-teal-500', 
   'text-orange-500', 'text-cyan-500', 'text-rose-500', 'text-fuchsia-500', 
   'text-violet-500', 'text-emerald-500', 'text-lime-500', 'text-amber-500'
 ];
@@ -48,23 +48,23 @@ const SEMANTIC_MAPPINGS: Record<string, SemanticMapping> = {
   "Merlot": { icon: Cherry, color: 'text-red-600' },
   "Spätburgunder": { icon: Cherry, color: 'text-red-500' },
   "Pinot Noir": { icon: Cherry, color: 'text-red-500' },
-  "Syrah (Shiraz)": { icon: Flame, color: 'text-purple-700' },
+  "Syrah (Shiraz)": { icon: Flame, color: 'text-brand' },
   "Primitivo (Zinfandel)": { icon: Sun, color: 'text-red-700' },
-  "Dornfelder": { icon: Grape, color: 'text-purple-900' },
+  "Dornfelder": { icon: Grape, color: 'text-brand' },
   "Tempranillo": { icon: Leaf, color: 'text-red-700' },
   "Sangiovese": { icon: Cherry, color: 'text-red-600' },
   "Blaufränkisch": { icon: Grape, color: 'text-indigo-700' },
   "Lemberger (Blaufränkisch)": { icon: Grape, color: 'text-indigo-700' },
-  "Zweigelt": { icon: Cherry, color: 'text-purple-600' },
-  "Malbec": { icon: Mountain, color: 'text-purple-800' },
+  "Zweigelt": { icon: Cherry, color: 'text-brand' },
+  "Malbec": { icon: Mountain, color: 'text-brand' },
   "Cabernet Franc": { icon: Leaf, color: 'text-red-800' },
   "Barbera": { icon: Cherry, color: 'text-rose-700' },
   "Carmenère": { icon: Leaf, color: 'text-rose-800' },
   "Montepulciano": { icon: Grape, color: 'text-fuchsia-800' },
   "Nebbiolo": { icon: Droplet, color: 'text-red-800' },
-  "Nero d'Avola": { icon: Sun, color: 'text-purple-800' },
+  "Nero d'Avola": { icon: Sun, color: 'text-brand' },
   "Portugieser": { icon: Grape, color: 'text-red-400' },
-  "Regent": { icon: Grape, color: 'text-purple-800' },
+  "Regent": { icon: Grape, color: 'text-brand' },
   "Schwarzriesling": { icon: Grape, color: 'text-red-600' },
   "Trollinger": { icon: Cherry, color: 'text-red-400' }
 };

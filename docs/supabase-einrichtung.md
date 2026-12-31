@@ -54,7 +54,7 @@ Supabase ist die gemeinsame Online-Datenbank für den Wein-Guide. Der kostenlose
 ## 5. In der App anmelden
 
 1. App auf dem Handy öffnen (ggf. einmal schließen und neu öffnen, damit die neue Version lädt).
-2. **Settings → Gemeinsame Datenbank** → E-Mail + Passwort → **Anmelden** (Proton Pass kann ausfüllen).
+2. **Einstellungen → Online-Sicherung** → E-Mail + Passwort → **Anmelden** (Proton Pass kann ausfüllen).
 3. Nach wenigen Sekunden: **„Alle Weine sind online gesichert.“** Oben rechts steht dauerhaft **„Gesichert“**.
 
 ## Später: Kirsten dazuholen
@@ -70,4 +70,4 @@ Supabase ist die gemeinsame Online-Datenbank für den Wein-Guide. Der kostenlose
 
 - **Offline:** Gespeichert wird immer sofort auf dem Handy. Ohne Netz zeigt die App „Offline · x offen“ und lädt automatisch hoch, sobald wieder Netz da ist.
 - **Pausieren:** Kostenlose Supabase-Projekte werden nach **7 Tagen ganz ohne Nutzung** pausiert. Das verhindert der Ablauf **„Datenbank wachhalten“** (GitHub → Actions), der alle 3 Tage kurz anfragt. Schlägt er fehl, kommt eine E-Mail von GitHub. Falls die Datenbank trotzdem einmal schläft: Die App arbeitet lokal weiter; im Supabase-Dashboard mit **Restore project** wieder starten, nach ca. 2 Minuten neu anmelden, danach gleicht alles automatisch ab.
-- **Sicherung:** Der kostenlose Tarif hat keine herunterladbaren Backups. Darum zusätzlich ab und zu **Settings → Exportieren (JSON)**.
+- **Sicherung:** Der kostenlose Tarif hat keine herunterladbaren Backups. Darum zusätzlich ab und zu **Einstellungen → Sicherung speichern**.

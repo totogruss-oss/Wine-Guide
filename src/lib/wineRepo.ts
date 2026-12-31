@@ -21,12 +21,29 @@ export async function saveWine(wine: Partial<Wine>): Promise<number> {
   return id;
 }
 
-export async function deleteWine(id: number): Promise<void> {
-  await db.transaction('rw', db.wines, db.pendingDeletes, async () => {
+/** Löscht einen Wein und gibt ihn zurück, damit man das Löschen rückgängig machen kann. */
+export async function deleteWine(id: number): Promise<Wine | undefined> {
+  const deleted = await db.transaction('rw', db.wines, db.pendingDeletes, async () => {
     const wine = await db.wines.get(id);
-    if (!wine) return;
+    if (!wine) return undefined;
     if (wine.uuid) await db.pendingDeletes.put({ uuid: wine.uuid });
     await db.wines.delete(id);
+    return wine;
+  });
+  requestSync();
+  return deleted;
+}
+
+/**
+ * Macht das Löschen rückgängig. Der Wein gilt als neu geändert und wird wieder hochgeladen –
+ * das klappt auch, wenn die Löschung schon in der gemeinsamen Datenbank angekommen ist.
+ */
+export async function restoreWine(wine: Wine): Promise<void> {
+  await db.transaction('rw', db.wines, db.pendingDeletes, async () => {
+    if (wine.uuid) await db.pendingDeletes.delete(wine.uuid);
+    // Hat der Abgleich den Wein inzwischen selbst zurückgeholt, diesen Eintrag weiterverwenden
+    const existing = wine.uuid ? await db.wines.where('uuid').equals(wine.uuid).first() : undefined;
+    await db.wines.put({ ...wine, id: existing?.id ?? wine.id, updatedAt: Date.now(), dirty: 1 });
   });
   requestSync();
 }

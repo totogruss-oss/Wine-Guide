@@ -19,7 +19,7 @@ export const MODELS = {
 
 export class MissingApiKeyError extends Error {
   constructor() {
-    super('Kein KI-Schlüssel hinterlegt. Bitte unter „Einstellungen“ einen Gemini-API-Key eintragen.');
+    super('Dafür braucht die App einmal den KI-Zugang. Du richtest ihn unter „Einstellungen“ ein.');
     this.name = 'MissingApiKeyError';
   }
 }
@@ -61,6 +61,32 @@ export function requireApiKey(): string {
 /** Gemini-Client mit dem hinterlegten Key. */
 export function getGemini(): GoogleGenAI {
   return new GoogleGenAI({ apiKey: requireApiKey() });
+}
+
+/** Fragt Google, ob der Schlüssel gilt, ohne Kontingent für Antworten zu verbrauchen. */
+export async function pruefeApiKey(key: string): Promise<'ok' | 'ungueltig' | 'unklar'> {
+  try {
+    await new GoogleGenAI({ apiKey: key }).models.get({ model: MODELS.text });
+    return 'ok';
+  } catch (err) {
+    console.error('Schlüssel-Prüfung:', err);
+    return istZugangsfehler(err) ? 'ungueltig' : 'unklar';
+  }
+}
+
+const statusVon = (err: unknown) => (err as { status?: number })?.status;
+const textVon = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const istZugangsfehler = (err: unknown) =>
+  statusVon(err) === 401 || statusVon(err) === 403 || /API[ _]key/i.test(textVon(err));
+
+/** Übersetzt Fehler der KI in einen Satz, der sagt, was man tun kann. */
+export function kiFehlertext(err: unknown): string {
+  if (err instanceof MissingApiKeyError) return err.message;
+  if (!navigator.onLine) return 'Du bist gerade offline. Sobald du wieder Internet hast, klappt es.';
+  if (istZugangsfehler(err)) return 'Google nimmt deinen KI-Zugang nicht an. Bitte prüfe ihn unter „Einstellungen“.';
+  if (statusVon(err) === 429) return 'Das kostenlose Kontingent bei Google ist gerade aufgebraucht. Versuch es später noch einmal.';
+  if ((statusVon(err) ?? 0) >= 500) return 'Google ist gerade überlastet. Versuch es in ein paar Minuten noch einmal.';
+  return 'Das hat gerade nicht geklappt. Bitte versuch es noch einmal.';
 }
 
 /** Zeigt nur Anfang und Ende des Keys, z. B. "AIza…x9Q2". */

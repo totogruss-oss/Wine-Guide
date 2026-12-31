@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, Component, ErrorInfo, ReactNode, useState } from 'react';
-import { HashRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Home, PlusCircle, Sparkles, Settings as SettingsIcon, AlertTriangle, Search, Book, Wine, Lock, Star, MoreHorizontal, Clock, Share, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, ErrorInfo, ReactNode } from 'react';
+import { HashRouter, Routes, Route, Link, useLocation, useNavigationType } from 'react-router-dom';
+import { PlusCircle, Sparkles, Settings as SettingsIcon, AlertTriangle, Wine, Share } from 'lucide-react';
 import { cn } from './lib/utils';
 import { db } from './db';
 import { startSync } from './lib/sync';
@@ -15,7 +15,10 @@ import WineList from './pages/WineList';
 import WineForm from './pages/WineForm';
 import AISearch from './pages/AISearch';
 import Settings from './pages/Settings';
-import { rebsortenText } from './lib/wineFields';
+import WineDetail from './pages/WineDetail';
+import { ToastArea } from './components/ToastArea';
+import { shareApp } from './lib/share';
+import { wineTone } from './lib/wineTone';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -43,19 +46,21 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#f7f7f5] p-4">
-          <div className="bg-white p-8 rounded-lg shadow-sm border border-[#e9e9e7] max-w-md w-full text-center space-y-4">
+        <div className="min-h-screen flex items-center justify-center bg-field p-4">
+          <div className="bg-white p-8 rounded-lg shadow-sm border border-line max-w-md w-full text-center space-y-4">
             <AlertTriangle className="w-12 h-12 text-red-500 mx-auto" />
-            <h1 className="text-xl font-bold text-[#37352f]">Ein Fehler ist aufgetreten</h1>
-            <p className="text-sm text-[#787774] break-words">
-              {this.state.error?.message || String(this.state.error)}
-            </p>
+            <h1 className="text-xl font-bold text-ink">Da ist etwas schiefgegangen</h1>
+            <p className="text-muted">Eure Weine sind sicher gespeichert. Meist hilft es, die App neu zu laden.</p>
             <button
               onClick={() => window.location.reload()}
-              className="bg-[#37352f] text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-[#2f2d28] transition-colors"
+              className="bg-brand text-white h-12 px-6 rounded-full font-semibold hover:bg-brand-deep transition-colors"
             >
-              Seite neu laden
+              App neu laden
             </button>
+            <details className="text-sm text-muted text-left">
+              <summary className="py-2">Technische Meldung</summary>
+              <p className="break-words">{this.state.error?.message || String(this.state.error)}</p>
+            </details>
           </div>
         </div>
       );
@@ -65,221 +70,131 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
-function Layout({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
-  const [showLegal, setShowLegal] = useState(false);
-  
-  const recentWines = useLiveQuery(() => db.wines.orderBy('id').reverse().limit(4).toArray());
-  const latestWine = useLiveQuery(() => db.wines.orderBy('createdAt').reverse().first());
-  
-  const lastEditedText = latestWine?.createdAt 
-    ? `Zuletzt bearbeitet: ${new Date(latestWine.createdAt).toLocaleDateString('de-DE')}`
-    : 'Noch keine Einträge';
+const NAV_ITEMS = [
+  { path: '/', icon: Wine, label: 'Weine' },
+  { path: '/new', icon: PlusCircle, label: 'Neuer Wein' },
+  { path: '/ai', icon: Sparkles, label: 'Sommelier' },
+  { path: '/settings', icon: SettingsIcon, label: 'Einstellungen' },
+];
 
-  const handleShare = async () => {
-    const match = location.pathname.match(/^\/edit\/(\d+)$/);
-    if (match) {
-      const wineId = Number(match[1]);
-      const wine = await db.wines.get(wineId);
-      if (wine) {
-        const text = `Schau dir diesen Wein an: ${wine.name} (${wine.jahrgang || 'Ohne Jahrgang'})\nRebsorte: ${rebsortenText(wine) || '-'}\nBewertung: ${wine.noteKirsten || '-'}/10 (Kirsten), ${wine.noteTorsten || '-'}/10 (Torsten)\n\nNotizen: ${wine.kommentarKirsten || ''} ${wine.kommentarTorsten || ''}`;
-        if (navigator.share) {
-          try {
-            await navigator.share({
-              title: `Wein-Empfehlung: ${wine.name}`,
-              text: text,
-            });
-          } catch (err) {
-            console.error('Share failed:', err);
-          }
-        } else {
-          window.location.href = `mailto:?subject=Wein-Empfehlung: ${wine.name}&body=${encodeURIComponent(text)}`;
-        }
-        return;
-      }
-    }
-    
-    // Default share (whole app)
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Wein-Guide von Kirsten & Torsten',
-          text: 'Hier ist unser persönlicher Wein-Guide!',
-          url: window.location.origin + window.location.pathname,
-        });
-      } catch (err) {
-        console.error('Share failed:', err);
-      }
-    } else {
-      window.location.href = `mailto:?subject=Wein-Guide&body=${encodeURIComponent(window.location.origin + window.location.pathname)}`;
-    }
-  };
-  
-  const navItems = [
-    { path: '/ai', icon: Search, label: 'Suchen (KI)', color: 'text-purple-500' },
-    { path: '/', icon: Book, label: 'Bibliothek', color: 'text-gray-500' },
-    { path: '/new', icon: PlusCircle, label: 'Neuer Wein', color: 'text-gray-500' },
-    { path: '/settings', icon: SettingsIcon, label: 'Einstellungen', color: 'text-gray-500' },
-  ];
+/** Neue Seiten beginnen oben. Beim Zurückgehen stellt die Weinliste ihre Position selbst wieder her. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  useLayoutEffect(() => {
+    if (pathname !== '/' || navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
+  return null;
+}
+
+function Layout({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const recentWines = useLiveQuery(() => db.wines.orderBy('id').reverse().limit(4).toArray());
+
+  // Weinseite und Formular haben eine eigene Kopfzeile
+  const eigeneKopfzeile = /^\/(wein|edit|new)(\/|$)/.test(pathname);
+  // Beim Eintragen steht unten „Weiter“ bzw. „Speichern“ statt des Menüs
+  const istFormular = /^\/(edit|new)(\/|$)/.test(pathname);
+  const isActive = (path: string) => (path === '/' ? pathname === '/' || pathname.startsWith('/wein/') : pathname === path);
 
   return (
-    <div className="min-h-screen bg-[#ffffff] text-[#37352f] font-sans pb-0 md:pb-10 md:pl-64 flex flex-col">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex flex-col w-64 fixed top-0 bottom-10 left-0 bg-[#f7f7f5] border-r border-[#e9e9e7] pt-4 px-2 overflow-y-auto custom-scrollbar">
-        
-        {/* Sidebar Header */}
-        <div className="flex items-center gap-2 px-3 py-2 mb-4">
-          <div className="w-6 h-6 rounded bg-red-100 flex items-center justify-center text-red-600">
-            <Wine className="w-4 h-4" />
-          </div>
-          <span className="font-semibold text-[15px] text-[#37352f]">Unser Weinkeller</span>
-        </div>
+    <div className="min-h-dvh bg-white text-ink font-sans md:pl-64 flex flex-col">
+      {/* Seitenleiste (Tablet und Computer) */}
+      <aside className="hidden md:flex flex-col w-64 fixed inset-y-0 left-0 bg-brand text-white px-3 py-6 overflow-y-auto">
+        <Link to="/" className="px-3 mb-8 rounded-md focus-visible:outline-white">
+          <span className="block font-label text-4xl font-semibold leading-none">Wein-Guide</span>
+          <span className="block mt-1.5 text-sm text-white/80">von Kirsten & Torsten</span>
+        </Link>
 
-        {/* Main Navigation */}
-        <nav className="flex flex-col gap-0.5 mb-6 mt-2">
-          {navItems.map((item) => (
+        <nav className="flex flex-col gap-1 mb-8" aria-label="Hauptmenü">
+          {NAV_ITEMS.map(item => (
             <Link
               key={item.path}
               to={item.path}
+              aria-current={isActive(item.path) ? 'page' : undefined}
               className={cn(
-                "flex items-center gap-2.5 px-2 py-1 rounded-md text-[14px] font-medium transition-colors",
-                location.pathname === item.path 
-                  ? "bg-[#e9e9e7] text-[#37352f]" 
-                  : "text-[#37352f] hover:bg-[#efefed]"
+                'flex items-center gap-3 px-3 h-11 rounded-md font-medium transition-colors focus-visible:outline-white',
+                isActive(item.path) ? 'bg-white text-brand' : 'hover:bg-white/10'
               )}
             >
-              <item.icon className={cn("w-4 h-4", item.color)} />
+              <item.icon className="w-5 h-5" />
               {item.label}
             </Link>
           ))}
         </nav>
 
-        {/* Recently Used */}
-        <div className="mb-6">
-          <div className="flex items-center gap-1.5 px-2 mb-1 text-[#787774]">
-            <Clock className="w-3.5 h-3.5" />
-            <h3 className="text-xs font-semibold">Kürzlich hinzugefügt</h3>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            {recentWines?.map((wine) => (
+        {!!recentWines?.length && (
+          <div className="mb-8">
+            <h2 className="px-3 mb-1 text-sm text-white/80">Kürzlich hinzugefügt</h2>
+            {recentWines.map(wine => (
               <Link
                 key={wine.id}
-                to={`/edit/${wine.id}`}
+                to={`/wein/${wine.id}`}
                 className={cn(
-                  "flex items-center gap-2.5 px-2 py-1 rounded-md text-[14px] transition-colors",
-                  location.pathname === `/edit/${wine.id}`
-                    ? "bg-[#e9e9e7] text-[#37352f] font-medium" 
-                    : "text-[#37352f] hover:bg-[#efefed]"
+                  'flex items-center gap-3 px-3 h-10 rounded-md transition-colors focus-visible:outline-white',
+                  pathname === `/wein/${wine.id}` ? 'bg-white/15' : 'hover:bg-white/10'
                 )}
               >
-                <Wine className={cn("w-4 h-4 shrink-0", wine.farbe === 'Rot' ? 'text-red-500' : wine.farbe === 'Weiß' ? 'text-yellow-500' : wine.farbe === 'Rosé' ? 'text-pink-400' : 'text-orange-400')} />
+                <span className="w-3 h-3 rounded-full shrink-0 border border-white/50" style={{ background: wineTone(wine.farbe).bg }} />
                 <span className="truncate">{wine.name}</span>
               </Link>
             ))}
-            {recentWines?.length === 0 && (
-              <div className="px-2 py-1 text-xs text-gray-400">Noch keine Weine vorhanden</div>
-            )}
           </div>
+        )}
+
+        <div className="mt-auto px-3 flex flex-col items-start gap-3">
+          <SyncIndicator />
+          <button onClick={() => void shareApp()} className="flex items-center gap-2 h-11 text-sm hover:underline focus-visible:outline-white">
+            <Share className="w-4 h-4" /> App teilen
+          </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full flex flex-col">
-        
-        {/* Top Navigation Bar (Notion Style) */}
-        <div className="h-12 border-b border-[#e9e9e7] flex items-center justify-between px-4 sticky top-0 bg-white z-10">
-          <div className="flex items-center gap-2 text-sm text-[#37352f]">
-            <Wine className="w-4 h-4 text-red-500" />
-            <span className="font-medium truncate">Wein-Guide<span className="hidden sm:inline"> von Kirsten & Torsten</span></span>
+      {/* Kopfzeile (Handy) */}
+      {!eigeneKopfzeile && (
+        <header className="md:hidden bg-brand text-white px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="block font-label text-[1.75rem] font-semibold leading-none">Wein-Guide</span>
+            <span className="block mt-1 text-[13px] leading-none text-white/80">von Kirsten & Torsten</span>
           </div>
-          <div className="flex items-center gap-3 text-sm text-[#787774]">
-            <span className="hidden sm:inline">{lastEditedText}</span>
+          <div className="flex items-center gap-1 shrink-0">
             <SyncIndicator />
-            <div onClick={handleShare} className="flex items-center gap-1 hover:bg-gray-100 px-2 py-1 rounded cursor-pointer">
-              <Share className="w-3 h-3" />
-              <span>Teilen</span>
-            </div>
+            <button onClick={() => void shareApp()} aria-label="App teilen" className="w-11 h-11 -mr-2 flex items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-white">
+              <Share className="w-5 h-5" />
+            </button>
           </div>
-        </div>
-
-        {/* Cover Image & Title Area */}
-        <div className="w-full relative">
-          <div className="h-24 md:h-64 w-full bg-gradient-to-br from-red-900 via-red-800 to-rose-700 overflow-hidden relative">
-            <img 
-              src="https://images.unsplash.com/photo-1584916201218-f4242ceb4809?q=80&w=2000&auto=format&fit=crop" 
-              alt="Wine Cellar Cover" 
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-            />
-          </div>
-          <div className="max-w-5xl mx-auto px-4 md:px-8 relative">
-            <div className="absolute -top-8 md:-top-16 left-4 md:left-8 text-4xl md:text-7xl bg-white rounded-full p-2 shadow-sm">
-              🍷
-            </div>
-            <div className="pt-10 md:pt-16 pb-4 md:pb-8">
-              <h1 className="text-2xl md:text-5xl font-bold text-[#37352f] tracking-tight">
-                Wein-Guide von Kirsten & Torsten
-              </h1>
-            </div>
-          </div>
-        </div>
-
-        {/* Page Content */}
-        <div className="max-w-5xl mx-auto px-4 md:px-8 w-full pb-12 flex-1">
-          {children}
-        </div>
-
-        {/* Mobile Footer (inline at bottom of content) */}
-        <footer className="md:hidden w-full border-t border-[#e9e9e7] bg-[#f7f7f5] mt-auto py-4 flex justify-center gap-6 text-xs text-[#787774] pb-20">
-          <button onClick={() => setShowLegal(true)} className="hover:text-[#37352f] transition-colors">Rechtlicher Hinweis</button>
-        </footer>
-      </main>
-
-      {/* Desktop Footer (fixed full width) */}
-      <footer className="hidden md:flex fixed bottom-0 left-0 right-0 h-10 bg-[#f7f7f5] border-t border-[#e9e9e7] z-50 items-center justify-center gap-8 text-xs text-[#787774]">
-        <button onClick={() => setShowLegal(true)} className="hover:text-[#37352f] transition-colors">Rechtlicher Hinweis</button>
-      </footer>
-
-      {/* Modals */}
-      {showLegal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50" onClick={() => setShowLegal(false)}>
-          <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 space-y-4" onClick={e => e.stopPropagation()}>
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-semibold">Rechtlicher Hinweis</h2>
-              <button onClick={() => setShowLegal(false)} className="p-1 hover:bg-gray-100 rounded-md"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="text-sm text-[#37352f] space-y-2">
-              <p>
-                Dieses Tool und die darin gesammelten Daten (inklusive Bilder und Bewertungen) sind ausschließlich für die private, nicht-kommerzielle Nutzung durch den Betreiber und dessen Freunde bestimmt.
-              </p>
-              <p>
-                Eine kommerzielle Weiterverwendung der Datenbank oder der Inhalte ist ausgeschlossen.
-              </p>
-            </div>
-          </div>
-        </div>
+        </header>
       )}
 
-      {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-[#ffffff] border-t border-[#e9e9e7] flex justify-around items-center h-16 px-4 z-50 box-content pb-[env(safe-area-inset-bottom)]">
-        <Link to="/" className={cn("flex flex-col items-center justify-center w-full h-full gap-1", location.pathname === '/' ? "text-[#37352f]" : "text-[#787774]")}>
-          <Home className="w-5 h-5" />
-          <span className="text-[10px] font-medium">Home</span>
-        </Link>
-        <Link to="/new" className={cn("flex flex-col items-center justify-center w-full h-full gap-1", location.pathname === '/new' ? "text-[#37352f]" : "text-[#787774]")}>
-          <PlusCircle className="w-5 h-5" />
-          <span className="text-[10px] font-medium">Neu</span>
-        </Link>
-        <Link to="/ai" className={cn("flex flex-col items-center justify-center w-full h-full gap-1", location.pathname === '/ai' ? "text-[#37352f]" : "text-[#787774]")}>
-          <Sparkles className="w-5 h-5" />
-          <span className="text-[10px] font-medium">KI</span>
-        </Link>
-        <Link to="/settings" className={cn("flex flex-col items-center justify-center w-full h-full gap-1", location.pathname === '/settings' ? "text-[#37352f]" : "text-[#787774]")}>
-          <SettingsIcon className="w-5 h-5" />
-          <span className="text-[10px] font-medium">Settings</span>
-        </Link>
-      </nav>
+      <main className="flex-1 w-full flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+        {pathname.startsWith('/wein/') ? children : (
+          <div className={cn('max-w-6xl mx-auto px-4 md:px-8 w-full pb-10 flex-1', !eigeneKopfzeile && 'pt-5 md:pt-8')}>
+            {children}
+          </div>
+        )}
+      </main>
+
+      {/* Menü unten (Handy) */}
+      {!istFormular && <nav aria-label="Hauptmenü" className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-line grid grid-cols-4 h-16 z-50 box-content pb-[env(safe-area-inset-bottom)]">
+        {NAV_ITEMS.map(item => (
+          <Link
+            key={item.path}
+            to={item.path}
+            aria-current={isActive(item.path) ? 'page' : undefined}
+            className={cn(
+              'flex flex-col items-center justify-center gap-0.5 text-xs font-medium',
+              isActive(item.path) ? 'text-brand' : 'text-muted'
+            )}
+          >
+            <span className={cn('px-4 py-1 rounded-full transition-colors', isActive(item.path) && 'bg-brand text-white')}>
+              <item.icon className="w-5 h-5" />
+            </span>
+            {item.label}
+          </Link>
+        ))}
+      </nav>}
+
+      <ToastArea />
     </div>
   );
 }
@@ -294,9 +209,11 @@ export default function App() {
   return (
     <HashRouter>
       <ErrorBoundary>
+        <ScrollToTop />
         <Layout>
           <Routes>
             <Route path="/" element={<WineList />} />
+            <Route path="/wein/:id" element={<WineDetail />} />
             <Route path="/new" element={<WineForm />} />
             <Route path="/edit/:id" element={<WineForm />} />
             <Route path="/ai" element={<AISearch />} />

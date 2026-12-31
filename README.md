@@ -13,8 +13,8 @@ Die App ist eine installierbare Web-App (PWA). Sie bekommt ein eigenes Icon und 
 
 ## KI-Funktionen
 
-Diktieren, Keller-Analyse, KI-Sommelier und KI-Bild laufen über **Google Gemini**.
-Jede Person trägt unter *Einstellungen* einmalig einen eigenen Gemini-API-Key ein
+Etikett auslesen, Diktieren, Auswertung, Sommelier und KI-Bild laufen über **Google Gemini**.
+Jede Person trägt unter *Einstellungen → KI-Zugang* einmalig einen eigenen Gemini-API-Key ein
 (kostenlos unter https://aistudio.google.com/apikey). Der Key bleibt auf dem Gerät
 und wird nie in den Code oder auf GitHub übertragen.
 
@@ -22,11 +22,11 @@ und wird nie in den Code oder auf GitHub übertragen.
 
 **Offline zuerst:** Jeder Wein wird sofort auf dem Handy gespeichert (IndexedDB) und im
 Hintergrund mit der gemeinsamen Datenbank (**Supabase**, Frankfurt) abgeglichen, sobald Netz da ist.
-Oben rechts zeigt die App den Stand: *Gesichert*, *x offen*, *Offline* oder *Anmelden*.
+Auf dem Handy zeigt die App oben rechts den Stand (am Computer unten links): *Gesichert*, *x ungesichert*, *Offline* oder *Anmelden*.
 
 - Einrichtung: [docs/supabase-einrichtung.md](docs/supabase-einrichtung.md)
 - Datenbank-Schema und Zugriffsregeln: [supabase/schema.sql](supabase/schema.sql)
-- Zusätzlich ab und zu unter *Einstellungen → Exportieren (JSON)* sichern.
+- Zusätzlich ab und zu unter *Einstellungen → Sicherung speichern* sichern.
 
 ## Veröffentlichung
 

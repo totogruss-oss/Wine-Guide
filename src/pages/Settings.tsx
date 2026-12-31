@@ -1,38 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { db } from '../db';
-import { Download, Upload, Key, Database, Info } from 'lucide-react';
+import { ChevronDown, Download, FileText, Table, Upload } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
-import { getApiKey, setApiKey as storeApiKey } from '../lib/ai';
+import autoTable from 'jspdf-autotable';
 import { importWines } from '../lib/wineRepo';
+import { Abschnitt, KNOPF_HAUPT, KNOPF_NEBEN } from '../components/Abschnitt';
+import { KiZugangSection } from '../components/KiZugangSection';
+import { useSyncStatus } from '../hooks/useSyncStatus';
+import { showFehler, showToast } from '../lib/toast';
 import { CloudSyncSection } from '../components/CloudSyncSection';
 import { formatKaufdatum, rebsortenText } from '../lib/wineFields';
 
+/** z. B. "wein-guide-sicherung-2026-12-31" */
+const dateiname = (art: string) => `wein-guide-${art}-${new Date().toISOString().slice(0, 10)}`;
+
 export default function Settings() {
-  const [apiKey, setApiKey] = useState('');
-  const [isSaved, setIsSaved] = useState(false);
-
-  useEffect(() => {
-    const savedKey = getApiKey();
-    if (savedKey) setApiKey(savedKey);
-  }, []);
-
-  const saveApiKey = () => {
-    storeApiKey(apiKey);
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 2000);
-  };
+  const status = useSyncStatus();
 
   const exportDataJSON = async () => {
     const wines = await db.wines.toArray();
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(wines));
-    const downloadAnchorNode = document.createElement('a');
-    downloadAnchorNode.setAttribute("href", dataStr);
-    downloadAnchorNode.setAttribute("download", "wine-guide-export.json");
-    document.body.appendChild(downloadAnchorNode);
-    downloadAnchorNode.click();
-    downloadAnchorNode.remove();
+    // Als Blob statt als Adresse: Mit vielen Fotos wird die Datei sonst zu groß für den Browser
+    const url = URL.createObjectURL(new Blob([JSON.stringify(wines)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${dateiname('sicherung')}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
   const exportDataExcel = async () => {
@@ -63,14 +57,14 @@ export default function Settings() {
     const worksheet = XLSX.utils.json_to_sheet(excelData);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Weine");
-    XLSX.writeFile(workbook, "wine-guide-export.xlsx");
+    XLSX.writeFile(workbook, `${dateiname('weinliste')}.xlsx`);
   };
 
   const exportDataPDF = async () => {
     const wines = await db.wines.toArray();
     const doc = new jsPDF('landscape');
     
-    doc.text("Wine Guide Export", 14, 15);
+    doc.text("Wein-Guide von Kirsten & Torsten", 14, 15);
     
     const tableColumn = ["Name", "Farbe", "Land", "Rebsorte", "Jahrgang", "Preis", "Note K", "Note T"];
     const tableRows = wines.map(wine => [
@@ -84,21 +78,21 @@ export default function Settings() {
       wine.noteTorsten?.toString() || ''
     ]);
 
-    // @ts-ignore - jspdf-autotable adds autoTable to jsPDF instance
-    doc.autoTable({
+    autoTable(doc, {
       head: [tableColumn],
       body: tableRows,
       startY: 20,
       theme: 'grid',
       styles: { fontSize: 8 },
-      headStyles: { fillColor: [55, 53, 47] }
+      headStyles: { fillColor: [27, 66, 54] }
     });
 
-    doc.save("wine-guide-export.pdf");
+    doc.save(`${dateiname('weinliste')}.pdf`);
   };
 
   const importData = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // dieselbe Datei erneut wählen können
     if (!file) return;
 
     const reader = new FileReader();
@@ -107,12 +101,12 @@ export default function Settings() {
         const wines = JSON.parse(event.target?.result as string);
         if (Array.isArray(wines)) {
           const count = await importWines(wines);
-          alert(`${count} Weine erfolgreich importiert!`);
+          showToast(count === 1 ? '1 Wein ist zurückgeholt.' : `${count} Weine sind zurückgeholt.`);
         } else {
-          alert('Die Datei enthält keine Weinliste.');
+          showFehler('In dieser Datei stecken keine Weine. Bitte die gespeicherte Sicherung auswählen.');
         }
       } catch (err) {
-        alert('Fehler beim Importieren der Datei.');
+        showFehler('Diese Datei lässt sich nicht lesen. Bitte die gespeicherte Sicherung auswählen.');
       }
     };
     reader.readAsText(file);
@@ -120,75 +114,56 @@ export default function Settings() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold mb-2">Einstellungen</h1>
-        <p className="text-[#787774] text-sm">Verwalte deine API-Schlüssel und Daten.</p>
-      </div>
+      <h1 className="font-label text-4xl font-semibold leading-none">Einstellungen</h1>
 
       <CloudSyncSection />
+      <KiZugangSection />
 
-      <section className="bg-white border border-[#e9e9e7] rounded-lg p-6 space-y-4">
-        <div className="flex items-center gap-2 mb-4">
-          <Key className="w-5 h-5 text-[#787774]" />
-          <h2 className="text-lg font-semibold">KI-Assistent API-Key</h2>
-        </div>
-        <p className="text-sm text-[#787774]">
-          Hinterlege deinen Gemini-API-Key, um die KI-Funktionen (Diktieren, Keller-Analyse, KI-Sommelier, KI-Bild) zu nutzen. Den Key bekommst du kostenlos unter{' '}
-          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">aistudio.google.com/apikey</a>.
-          Er wird nur auf diesem Gerät gespeichert und muss auf jedem Handy einmal eingetragen werden.
-        </p>
-        <div className="flex gap-2">
-          <input
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder="API-Key eingeben..."
-            className="flex-1 p-2 bg-[#f7f7f5] border border-transparent focus:border-[#e9e9e7] focus:bg-white rounded-md text-sm outline-none"
-          />
-          <button
-            onClick={saveApiKey}
-            className="bg-[#37352f] text-white px-4 py-2 rounded-md font-medium text-sm hover:bg-[#2f2d28] transition-colors whitespace-nowrap"
-          >
-            {isSaved ? 'Gespeichert!' : 'Speichern'}
-          </button>
-        </div>
-      </section>
-
-      <section className="bg-white border border-[#e9e9e7] rounded-lg p-6 space-y-4">
-        <div className="flex items-center gap-2 mb-4">
-          <Database className="w-5 h-5 text-[#787774]" />
-          <h2 className="text-lg font-semibold">Datenverwaltung</h2>
-        </div>
-        <p className="text-sm text-[#787774]">
-          Sichere deine Weine als JSON, Excel oder PDF-Datei, oder stelle ein Backup (aus einer JSON-Datei) wieder her. Bilder werden nur im JSON-Export mitgesichert.
-        </p>
-        <div className="flex flex-wrap gap-4 pt-2">
-          <button
-            onClick={exportDataJSON}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
-          >
-            <Download className="w-4 h-4" /> Exportieren (JSON)
-          </button>
-          
-          <button
-            onClick={exportDataExcel}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
-          >
-            <Download className="w-4 h-4" /> Exportieren (Excel)
-          </button>
-
-          <button
-            onClick={exportDataPDF}
-            className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors"
-          >
-            <Download className="w-4 h-4" /> Exportieren (PDF)
-          </button>
-          
-          <label className="flex items-center gap-2 bg-[#f7f7f5] text-[#37352f] border border-[#e9e9e7] px-4 py-2 rounded-md font-medium text-sm hover:bg-[#efefed] transition-colors cursor-pointer">
-            <Upload className="w-4 h-4" /> Importieren (JSON)
-            <input type="file" accept=".json" className="hidden" onChange={importData} />
+      <Abschnitt titel="Eigene Kopie" text="Speichert alle Weine mit Fotos und Noten als Datei auf diesem Gerät, zur Sicherheit oder für ein neues Handy.">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+          <button onClick={exportDataJSON} className={KNOPF_HAUPT}><Download className="w-5 h-5" /> Sicherung speichern</button>
+          <label className={`${KNOPF_NEBEN} has-focus-visible:outline-2`}>
+            <Upload className="w-5 h-5" /> Sicherung zurückholen
+            <input type="file" accept=".json" className="sr-only" onChange={importData} />
           </label>
+          <button onClick={exportDataPDF} className={KNOPF_NEBEN}><FileText className="w-5 h-5" /> Weinliste als PDF</button>
         </div>
+      </Abschnitt>
+
+      <details className="group border-y border-line">
+        <summary className="flex items-center justify-between gap-3 py-4 list-none select-none">
+          <span className="font-semibold text-lg">Erweitert</span>
+          <ChevronDown className="w-6 h-6 text-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="pb-6 space-y-6">
+          <button onClick={exportDataExcel} className={`${KNOPF_NEBEN} w-full sm:w-auto`}><Table className="w-5 h-5" /> Weinliste für Excel</button>
+          <dl className="space-y-4">
+            <div>
+              <dt className="font-semibold">Online-Sicherung antwortet nicht?</dt>
+              <dd className="text-muted">Dann ist die Datenbank vermutlich pausiert: im Supabase-Dashboard „Restore project“ anklicken und nach etwa 2 Minuten erneut anmelden.</dd>
+            </div>
+            {status.error && (
+              <div>
+                <dt className="font-semibold">Letzte Fehlermeldung</dt>
+                <dd className="text-muted break-words">{status.error}</dd>
+              </div>
+            )}
+            <div>
+              <dt className="font-semibold">Technik</dt>
+              <dd className="text-muted">Datenbank: Supabase. KI: Google Gemini. Sicherungsdatei: JSON.</dd>
+            </div>
+          </dl>
+        </div>
+      </details>
+
+      <section className="text-sm text-muted space-y-2">
+        <h2 className="font-semibold text-ink">Rechtlicher Hinweis</h2>
+        <p>
+          Dieses Tool und die darin gesammelten Daten (inklusive Bilder und Bewertungen) sind ausschließlich für die private, nicht-kommerzielle Nutzung durch den Betreiber und dessen Freunde bestimmt.
+        </p>
+        <p>
+          Eine kommerzielle Weiterverwendung der Datenbank oder der Inhalte ist ausgeschlossen.
+        </p>
       </section>
     </div>
   );

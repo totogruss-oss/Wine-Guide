@@ -43,7 +43,8 @@ export interface PendingDelete {
   uuid: string;
 }
 
-const db = new Dexie('WineGuideDB') as Dexie & {
+// Ohne Dexies Zwischenspeicher: Er zeigte gelöschte Weine bis zum Neuladen weiter an.
+const db = new Dexie('WineGuideDB', { cache: 'disabled' }) as Dexie & {
   wines: EntityTable<Wine, 'id'>;
   pendingDeletes: EntityTable<PendingDelete, 'uuid'>;
 };
